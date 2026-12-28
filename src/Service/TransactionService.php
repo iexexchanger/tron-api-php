@@ -217,11 +217,7 @@ final readonly class TransactionService
      */
     public function signatureWeight(Transaction $transaction): SignatureWeight
     {
-        $data = $this->client->request(
-            Endpoint::GetSignWeight->request($transaction->toArray()),
-        )->requireAccepted()->data();
-
-        return SignatureWeight::fromNodeData(DataDecoder::object($data, 'signature weight'));
+        return SignatureWeight::fromNodeData($this->signatureResponse(Endpoint::GetSignWeight, $transaction));
     }
 
     /**
@@ -231,20 +227,7 @@ final readonly class TransactionService
      */
     public function approvedSigners(Transaction $transaction): array
     {
-        $response = $this->client->request(
-            Endpoint::GetApprovedList->request($transaction->toArray()),
-        )->requireAccepted();
-        $values = $response->value('approved_list') ?? [];
-        if (!is_array($values) || !array_is_list($values)) {
-            throw new TransactionException('The FullNode returned a malformed approved signer list.');
-        }
-
-        return array_map(
-            static fn (mixed $value): Address => Address::fromString(
-                DataDecoder::string($value, 'approved_list[]'),
-            ),
-            $values,
-        );
+        return SignatureWeight::fromApprovedList($this->signatureResponse(Endpoint::GetApprovedList, $transaction));
     }
 
     /**
@@ -268,6 +251,18 @@ final readonly class TransactionService
         }
 
         return $result;
+    }
+
+    /**
+     * Reads the shared envelope before the endpoint-specific signature result is decoded.
+     *
+     * @return array<string, mixed>
+     */
+    private function signatureResponse(Endpoint $endpoint, Transaction $transaction): array
+    {
+        $response = $this->client->request($endpoint->request($transaction->toArray()))->requireAccepted();
+
+        return DataDecoder::object($response->data(), 'signature response');
     }
 
     /**

@@ -19,6 +19,7 @@ use IEXBase\TronAPI\Api\ApiClient;
 use IEXBase\TronAPI\Configuration\NodeConfiguration;
 use IEXBase\TronAPI\Enum\ConfirmationLevel;
 use IEXBase\TronAPI\Enum\ExecutionStatus;
+use IEXBase\TronAPI\Exception\NodeException;
 use IEXBase\TronAPI\Exception\ResponseDecodingException;
 use IEXBase\TronAPI\Exception\TransactionException;
 use IEXBase\TronAPI\Model\TransactionReceipt;
@@ -27,6 +28,7 @@ use IEXBase\TronAPI\Service\TransferService;
 use IEXBase\TronAPI\Tests\Support\HttpResponseFactory;
 use IEXBase\TronAPI\Tests\Support\QueueTransport;
 use IEXBase\TronAPI\Tests\Support\TransactionFixture;
+use IEXBase\TronAPI\Transaction\SignatureWeight;
 use IEXBase\TronAPI\Transaction\Transaction;
 use IEXBase\TronAPI\Transaction\TransactionFactory;
 use IEXBase\TronAPI\Transaction\TransactionIntent;
@@ -42,6 +44,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(TransactionService::class)]
 #[CoversClass(TransactionReceipt::class)]
 #[CoversClass(ExecutionStatus::class)]
+#[CoversClass(SignatureWeight::class)]
 #[CoversClass(Transaction::class)]
 #[CoversClass(TransactionIntent::class)]
 #[CoversClass(TransferService::class)]
@@ -172,6 +175,112 @@ final class TransactionLookupTest extends TestCase
         self::assertSame(ExecutionStatus::Succeeded, $receipt->executionStatus(Transaction::fromNodeData($body)));
         $body['ret'] = [['ret' => 1, 'contractRet' => 1]];
         self::assertSame(ExecutionStatus::Failed, $receipt->executionStatus(Transaction::fromNodeData($body)));
+    }
+
+    /**
+     * A signer computation error must not become an empty approved list.
+     */
+    public function testApprovedSignersPreserveNodeRejectionAndPlainTextMessage(): void
+    {
+        $service = $this->service(new QueueTransport(HttpResponseFactory::json([
+            'result' => ['code' => 'SIGNATURE_FORMAT_ERROR', 'message' => 'invalid signature'],
+        ])));
+
+        try {
+            $service->approvedSigners($this->transfer());
+            self::fail('A signer error must be reported to the caller.');
+        } catch (NodeException $exception) {
+            self::assertSame('SIGNATURE_FORMAT_ERROR', $exception->nodeCode);
+            self::assertSame('invalid signature', $exception->getMessage());
+        }
+    }
+
+    /**
+     * The same numeric code has different meanings in the two signature RPCs.
+     */
+    public function testInsufficientWeightIsAValidPartialResultOnlyForSignWeight(): void
+    {
+        $partial = [
+            'permission' => ['threshold' => 2, 'keys' => [['address' => self::OWNER, 'weight' => 2]]],
+            'result' => ['code' => 1],
+        ];
+        $service = $this->service(new QueueTransport(
+            HttpResponseFactory::json($partial),
+            HttpResponseFactory::json(['result' => ['code' => 'NOT_ENOUGH_PERMISSION']] + $partial),
+            HttpResponseFactory::json(['result' => ['code' => 1]]),
+        ));
+        $transaction = $this->transfer();
+
+        self::assertFalse($service->signatureWeight($transaction)->hasRequiredWeight());
+        self::assertSame(0, $service->signatureWeight($transaction)->currentWeight);
+        $this->expectException(NodeException::class);
+        $service->approvedSigners($transaction);
+    }
+
+    /**
+     * Successful zero-valued results can be omitted from both protobuf envelopes.
+     */
+    public function testSuccessfulSignatureResultsAllowOmittedCodes(): void
+    {
+        $data = [
+            'permission' => ['threshold' => 1, 'keys' => [['address' => self::OWNER, 'weight' => 1]]],
+            'current_weight' => 1,
+            'approved_list' => [self::OWNER],
+        ];
+        $service = $this->service(new QueueTransport(
+            HttpResponseFactory::json(['result' => ['code' => 'ENOUGH_PERMISSION']] + $data),
+            HttpResponseFactory::json(['result' => new \stdClass()] + $data),
+            HttpResponseFactory::json(['result' => ['code' => 0]]),
+            HttpResponseFactory::json(['result' => ['code' => false]]),
+        ));
+        $transaction = $this->transfer();
+
+        self::assertTrue($service->signatureWeight($transaction)->hasRequiredWeight());
+        self::assertSame(self::OWNER, $service->approvedSigners($transaction)[0]->toHex());
+        self::assertSame([], $service->approvedSigners($transaction));
+        $this->expectException(ResponseDecodingException::class);
+        $service->approvedSigners($transaction);
+    }
+
+    /**
+     * A contradictory summary must not let an insufficient signature set appear complete.
+     */
+    public function testSignatureWeightRequiresConsistentResultCodeAndThreshold(): void
+    {
+        $service = $this->service(new QueueTransport(HttpResponseFactory::json([
+            'permission' => ['threshold' => 1, 'keys' => [['address' => self::OWNER, 'weight' => 1]]],
+            'result' => ['code' => 'NOT_ENOUGH_PERMISSION'],
+            'current_weight' => 1,
+            'approved_list' => [self::OWNER],
+        ])));
+        $this->expectException(ResponseDecodingException::class);
+        $service->signatureWeight($this->transfer());
+    }
+
+    /**
+     * Preserve a node rejection when the failed calculation omits permission details.
+     */
+    public function testWeightErrorsAreReportedBeforeDecodingPermissionFields(): void
+    {
+        $service = $this->service(new QueueTransport(HttpResponseFactory::json([
+            'result' => ['code' => 'PERMISSION_ERROR', 'message' => 'missing permission'],
+        ])));
+        $this->expectException(NodeException::class);
+        $this->expectExceptionMessage('missing permission');
+        $service->signatureWeight($this->transfer());
+    }
+
+    /**
+     * Existing callers handle a malformed list container as a transaction error.
+     */
+    public function testMalformedSignerListRetainsTransactionException(): void
+    {
+        $service = $this->service(new QueueTransport(HttpResponseFactory::json([
+            'result' => ['code' => 'SUCCESS'],
+            'approved_list' => 'invalid',
+        ])));
+        $this->expectException(TransactionException::class);
+        $service->approvedSigners($this->transfer());
     }
 
     /**

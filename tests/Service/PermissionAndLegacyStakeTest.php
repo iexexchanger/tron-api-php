@@ -48,6 +48,39 @@ final class PermissionAndLegacyStakeTest extends TestCase
     private const string RECIPIENT = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
 
     /**
+     * The explicit Owner message may omit proto3 defaults while retaining its actual keys.
+     */
+    public function testOwnerPermissionDecodesOmittedZeroFields(): void
+    {
+        $owner = $this->owner();
+        $key = Address::fromBase58(self::RECIPIENT);
+        $set = PermissionSet::fromAccountData($owner, [
+            'owner_permission' => [
+                'permission_name' => 'treasury',
+                'threshold' => 2,
+                'keys' => [['address' => $key->toBase58(), 'weight' => 2]],
+            ],
+        ]);
+
+        self::assertSame('Owner', $set->ownerPermission->type);
+        self::assertSame(2, $set->ownerPermission->weight($key));
+        self::assertSame(0, $set->ownerPermission->weight($owner));
+    }
+
+    /**
+     * A nonzero permission ID cannot use an omitted Owner type.
+     */
+    public function testActivePermissionRequiresItsExplicitType(): void
+    {
+        $this->expectException(ValidationException::class);
+        Permission::fromNodeData([
+            'id' => 2,
+            'threshold' => 1,
+            'keys' => [['address' => self::RECIPIENT, 'weight' => 1]],
+        ]);
+    }
+
+    /**
      * Synthesizes protocol-default owner and Active permissions when omitted.
      */
     public function testPermissionReaderProvidesImplicitAccountDefaults(): void

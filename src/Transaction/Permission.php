@@ -97,7 +97,9 @@ final readonly class Permission
         $name = isset($data['permission_name']) && is_string($data['permission_name'])
             ? $data['permission_name']
             : ($id === 0 ? 'owner' : 'permission-' . $id);
-        $type = match ($data['type'] ?? null) {
+        // Proto3 may omit both the zero ID and the zero-valued Owner enum.
+        $defaultType = $id === 0 ? 0 : null;
+        $type = match (array_key_exists('type', $data) ? $data['type'] : $defaultType) {
             0, 'Owner' => 'Owner',
             1, 'Witness' => 'Witness',
             2, 'Active' => 'Active',
