@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 namespace IEXBase\TronAPI\Tests\Service;
 
+use DateTimeImmutable;
 use IEXBase\TronAPI\Api\ApiClient;
 use IEXBase\TronAPI\Configuration\NodeConfiguration;
 use IEXBase\TronAPI\Crypto\LocalPrivateKeySigner;
@@ -25,14 +26,15 @@ use IEXBase\TronAPI\Model\Asset;
 use IEXBase\TronAPI\Model\Proposal;
 use IEXBase\TronAPI\Service\AssetService;
 use IEXBase\TronAPI\Service\GovernanceService;
-use IEXBase\TronAPI\Service\StakeService;
 use IEXBase\TronAPI\Service\StakeDelegationReader;
+use IEXBase\TronAPI\Service\StakeService;
 use IEXBase\TronAPI\Service\WitnessService;
 use IEXBase\TronAPI\Tests\Support\HttpResponseFactory;
 use IEXBase\TronAPI\Tests\Support\QueueTransport;
 use IEXBase\TronAPI\Tests\Support\TransactionFixture;
 use IEXBase\TronAPI\Transaction\TransactionFactory;
 use IEXBase\TronAPI\Transaction\TransactionIntent;
+use IEXBase\TronAPI\Tron;
 use IEXBase\TronAPI\Value\Address;
 use IEXBase\TronAPI\Value\Amount;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -44,6 +46,8 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(AssetService::class)]
 #[CoversClass(Asset::class)]
 #[CoversClass(StakeService::class)]
+#[CoversClass(StakeDelegationReader::class)]
+#[CoversClass(Tron::class)]
 #[CoversClass(GovernanceService::class)]
 #[CoversClass(Proposal::class)]
 #[CoversClass(ProposalParameter::class)]
@@ -137,6 +141,111 @@ final class ProtocolWorkflowTest extends TestCase
             Amount::fromDecimal('1'),
             ResourceType::TronPower,
         );
+    }
+
+    /**
+     * Reads counters, exact balances, delegation records and witness state through the facade.
+     */
+    public function testStakeAndWitnessReadsKeepExactValuesAndSharedRouting(): void
+    {
+        $owner = (new LocalPrivateKeySigner(self::OWNER_KEY))->address();
+        $recipient = Address::fromBase58(self::RECIPIENT);
+        $record = ['from' => $owner->toBase58(), 'to' => self::RECIPIENT, 'frozen_balance_for_energy' => 1_000_000];
+        $transport = new QueueTransport(
+            HttpResponseFactory::json(['count' => '7']),
+            HttpResponseFactory::json(['amount' => '9007199254740993']),
+            HttpResponseFactory::json(['max_size' => 2_000_000]),
+            HttpResponseFactory::json(['delegatedResource' => [$record]]),
+            HttpResponseFactory::json(['toAccounts' => [self::RECIPIENT]]),
+            HttpResponseFactory::json(['brokerage' => 20]),
+            HttpResponseFactory::json(['reward' => '3500000']),
+            HttpResponseFactory::json(['num' => '1700001000123']),
+        );
+        $tron = Tron::create(NodeConfiguration::custom('https://node.example'), $transport);
+        $stake = $tron->stake();
+        $at = new DateTimeImmutable('2026-01-01T00:00:00.123Z');
+        self::assertSame(7, $stake->availableUnstakeCount($owner));
+        self::assertSame('9007199254740993', $stake->withdrawableAmount($owner, $at)->atomicValue());
+        self::assertSame('2', $stake->delegatableAmount($owner, ResourceType::Energy)->decimalValue());
+        self::assertSame([$record], $stake->delegations($owner, $recipient));
+        self::assertSame(['toAccounts' => [self::RECIPIENT]], $stake->delegationIndex($owner));
+        self::assertSame(20, $tron->witnesses()->brokerage($owner));
+        self::assertSame('3.5', $tron->witnesses()->unclaimedReward($owner)->decimalValue());
+        self::assertSame(1_700_001_000_123, $tron->governance()->nextMaintenanceAtMilliseconds());
+        self::assertSame(1_767_225_600_123, $transport->request(1)->parameters['timestamp']);
+        self::assertSame(1, $transport->request(2)->parameters['type']);
+        self::assertSame(self::RECIPIENT, $transport->request(3)->parameters['toAddress']);
+        self::assertStringContainsString('/walletsolidity/', $transport->request(5)->uri);
+    }
+
+    /**
+     * Checks each stake mutation against exact contract fields without signing or broadcasting.
+     */
+    public function testStakeMutationContractsMatchTheExpectedWireFields(): void
+    {
+        $owner = (new LocalPrivateKeySigner(self::OWNER_KEY))->address();
+        $recipient = Address::fromBase58(self::RECIPIENT);
+        $amount = Amount::fromDecimal('2');
+        $contracts = [
+            'FreezeBalanceV2Contract' => ['frozen_balance' => 2_000_000, 'resource' => 'ENERGY'],
+            'UnfreezeBalanceV2Contract' => ['unfreeze_balance' => 2_000_000, 'resource' => 'BANDWIDTH'],
+            'CancelAllUnfreezeV2Contract' => [],
+            'UnDelegateResourceContract' => ['balance' => 2_000_000, 'resource' => 'ENERGY', 'receiver_address' => $recipient],
+            'WithdrawExpireUnfreezeContract' => [],
+        ];
+        $transport = TransactionFixture::transport($owner, $contracts);
+        $stake = Tron::create(NodeConfiguration::custom('https://node.example'), $transport)->stake();
+        $transactions = [
+            $stake->stake($owner, $amount, ResourceType::Energy),
+            $stake->unstake($owner, $amount, ResourceType::Bandwidth),
+            $stake->cancelPendingUnstakes($owner),
+            $stake->undelegate($owner, $recipient, $amount, ResourceType::Energy),
+            $stake->withdrawExpired($owner),
+        ];
+        foreach ($transactions as $index => $transaction) {
+            self::assertSame(array_keys($contracts)[$index], $transaction->approvedIntent()->contractType);
+            self::assertFalse($transaction->isSigned());
+        }
+        self::assertCount(5, $transport->requests());
+    }
+
+    /**
+     * Sends zeros in proposal map entries exactly as approved and checks SR operations.
+     */
+    public function testWitnessAndProposalMutationsUseExactIntent(): void
+    {
+        $owner = (new LocalPrivateKeySigner(self::OWNER_KEY))->address();
+        $recipient = Address::fromBase58(self::RECIPIENT);
+        $url = 'https://example.com/sr';
+        $contracts = [
+            'WitnessCreateContract' => ['url' => $url],
+            'WitnessUpdateContract' => ['update_url' => $url],
+            'VoteWitnessContract' => ['votes' => [['vote_address' => $recipient, 'vote_count' => 15]]],
+            'UpdateBrokerageContract' => ['brokerage' => 0],
+            'WithdrawBalanceContract' => [],
+            'ProposalCreateContract' => ['parameters' => [['key' => 0, 'value' => 2], ['key' => 3, 'value' => 0]]],
+            'ProposalApproveContract' => ['proposal_id' => 7, 'is_add_approval' => false],
+            'ProposalDeleteContract' => ['proposal_id' => 7],
+        ];
+        $transport = TransactionFixture::transport($owner, $contracts);
+        $tron = Tron::create(NodeConfiguration::custom('https://node.example'), $transport);
+        $witnesses = $tron->witnesses();
+        $governance = $tron->governance();
+        $transactions = [
+            $witnesses->createCandidate($owner, $url),
+            $witnesses->updateCandidateUrl($owner, $url),
+            $witnesses->vote($owner, [new WitnessVote($recipient, 15)]),
+            $witnesses->updateBrokerage($owner, 0),
+            $witnesses->withdrawReward($owner),
+            $governance->create($owner, [new ProposalParameter(0, 2), new ProposalParameter(3, 0)]),
+            $governance->approve($owner, 7, false),
+            $governance->delete($owner, 7),
+        ];
+        foreach ($transactions as $index => $transaction) {
+            self::assertSame(array_keys($contracts)[$index], $transaction->approvedIntent()->contractType);
+        }
+        self::assertSame($contracts['ProposalCreateContract']['parameters'], $transport->request(5)->parameters['parameters']);
+        self::assertFalse($transport->request(6)->parameters['is_add_approval']);
     }
 
     /**

@@ -30,12 +30,12 @@ use IEXBase\TronAPI\Service\BlockService;
 use IEXBase\TronAPI\Service\ContractService;
 use IEXBase\TronAPI\Service\ExchangeService;
 use IEXBase\TronAPI\Service\GovernanceService;
-use IEXBase\TronAPI\Service\MarketService;
 use IEXBase\TronAPI\Service\LegacyStakeService;
+use IEXBase\TronAPI\Service\MarketService;
 use IEXBase\TronAPI\Service\NetworkService;
 use IEXBase\TronAPI\Service\PermissionService;
-use IEXBase\TronAPI\Service\StakeService;
 use IEXBase\TronAPI\Service\StakeDelegationReader;
+use IEXBase\TronAPI\Service\StakeService;
 use IEXBase\TronAPI\Service\TransactionService;
 use IEXBase\TronAPI\Service\TransferService;
 use IEXBase\TronAPI\Service\WitnessService;
@@ -46,30 +46,49 @@ use IEXBase\TronAPI\Transaction\TransactionFactory;
  */
 final readonly class Tron
 {
+    private AccountService $accountService;
+    private BlockService $blockService;
+    private TransactionService $transactionService;
+    private TransferService $transferService;
+    private AssetService $assetService;
+    private StakeService $stakeService;
+    private LegacyStakeService $legacyStakeService;
+    private ContractService $contractService;
+    private PermissionService $permissionService;
+    private NetworkService $networkService;
+    private WitnessService $witnessService;
+    private GovernanceService $governanceService;
+    private ExchangeService $exchangeService;
+    private MarketService $marketService;
+    private JsonRpcClient $jsonRpcClient;
+
     /**
-     * Stores one instance of each stateless service and optional indexer contract.
+     * Binds all native services to the same API client and transaction factory.
      */
     private function __construct(
         private ApiClient $apiClient,
-        private AccountService $accountService,
-        private BlockService $blockService,
-        private TransactionService $transactionService,
-        private TransferService $transferService,
-        private AssetService $assetService,
-        private StakeService $stakeService,
-        private LegacyStakeService $legacyStakeService,
-        private ContractService $contractService,
-        private PermissionService $permissionService,
-        private NetworkService $networkService,
-        private WitnessService $witnessService,
-        private GovernanceService $governanceService,
-        private ExchangeService $exchangeService,
-        private MarketService $marketService,
-        private JsonRpcClient $jsonRpcClient,
         private ?AccountHistoryProviderInterface $accountHistoryProvider,
         private ?EventProviderInterface $eventProvider,
         private ?TokenIndexProviderInterface $tokenIndexProvider,
     ) {
+        $transactions = new TransactionFactory($apiClient);
+        $delegations = new StakeDelegationReader($apiClient);
+
+        $this->accountService = new AccountService($apiClient, $transactions);
+        $this->blockService = new BlockService($apiClient);
+        $this->transactionService = new TransactionService($apiClient);
+        $this->transferService = new TransferService($transactions);
+        $this->assetService = new AssetService($apiClient, $transactions);
+        $this->stakeService = new StakeService($apiClient, $transactions, $delegations);
+        $this->legacyStakeService = new LegacyStakeService($transactions, $delegations);
+        $this->contractService = new ContractService($apiClient, $transactions);
+        $this->permissionService = new PermissionService($this->accountService, $transactions);
+        $this->networkService = new NetworkService($apiClient, $this->blockService);
+        $this->witnessService = new WitnessService($apiClient, $transactions);
+        $this->governanceService = new GovernanceService($apiClient, $transactions);
+        $this->exchangeService = new ExchangeService($apiClient, $transactions);
+        $this->marketService = new MarketService($apiClient, $transactions);
+        $this->jsonRpcClient = new JsonRpcClient($apiClient);
     }
 
     /**
@@ -87,10 +106,6 @@ final readonly class Tron
         ?TokenIndexProviderInterface $tokenIndexProvider = null,
     ): self {
         $api = new ApiClient($configuration, $transport ?? new GuzzleTransport());
-        $transactionFactory = new TransactionFactory($api);
-        $stakeDelegations = new StakeDelegationReader($api);
-        $accounts = new AccountService($api, $transactionFactory);
-        $blocks = new BlockService($api);
 
         if ($configuration->network !== Network::Custom
             && ($accountHistoryProvider === null || $eventProvider === null || $tokenIndexProvider === null)
@@ -101,27 +116,7 @@ final readonly class Tron
             $tokenIndexProvider ??= $defaultIndexer;
         }
 
-        return new self(
-            $api,
-            $accounts,
-            $blocks,
-            new TransactionService($api),
-            new TransferService($transactionFactory),
-            new AssetService($api, $transactionFactory),
-            new StakeService($api, $transactionFactory, $stakeDelegations),
-            new LegacyStakeService($transactionFactory, $stakeDelegations),
-            new ContractService($api, $transactionFactory),
-            new PermissionService($accounts, $transactionFactory),
-            new NetworkService($api, $blocks),
-            new WitnessService($api, $transactionFactory),
-            new GovernanceService($api, $transactionFactory),
-            new ExchangeService($api, $transactionFactory),
-            new MarketService($api, $transactionFactory),
-            new JsonRpcClient($api),
-            $accountHistoryProvider,
-            $eventProvider,
-            $tokenIndexProvider,
-        );
+        return new self($api, $accountHistoryProvider, $eventProvider, $tokenIndexProvider);
     }
 
     /**

@@ -29,6 +29,22 @@ use IEXBase\TronAPI\Value\ByteString;
 final class TransactionFixture
 {
     /**
+     * Queues one unsigned response per expected operation, in request order.
+     *
+     * @param array<string, array<string, mixed>> $contracts Expected fields keyed by contract type.
+     */
+    public static function transport(Address $owner, array $contracts): QueueTransport
+    {
+        $responses = [];
+        foreach ($contracts as $type => $fields) {
+            $intent = new TransactionIntent($type, $owner, $fields);
+            $responses[] = HttpResponseFactory::json(self::data($intent));
+        }
+
+        return new QueueTransport(...$responses);
+    }
+
+    /**
      * Creates transaction JSON that matches an approved intent.
      *
      * @return array<string, mixed>
