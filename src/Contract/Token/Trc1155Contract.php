@@ -66,6 +66,9 @@ final class Trc1155Contract extends OperatorTokenContract
         if (!is_array($value) || !array_is_list($value)) {
             throw new ContractException('The TRC-1155 batch balance output is not a list.');
         }
+        if (count($value) !== count($accounts)) {
+            throw new ContractException('The TRC-1155 contract must return one balance per account and token ID pair.');
+        }
 
         return array_map(static function (mixed $balance): string {
             if (!is_string($balance)) {

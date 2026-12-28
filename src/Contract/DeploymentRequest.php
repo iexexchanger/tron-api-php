@@ -33,6 +33,8 @@ final readonly class DeploymentRequest
      * Encodes constructor arguments and validates all deployment cost/value fields.
      *
      * @param array<mixed> $constructorArguments Ordered or named constructor arguments.
+     * @param int $originEnergyLimit Positive creator Energy cap, independent of the caller fee limit.
+     * @throws ContractException When the constructor, payment or Energy fields are invalid.
      */
     public function __construct(
         public Address $ownerAddress,
@@ -41,7 +43,7 @@ final readonly class DeploymentRequest
         ByteString $bytecode,
         array $constructorArguments,
         public Amount $feeLimit,
-        public int $originEnergyLimit = 0,
+        public int $originEnergyLimit = 10_000_000,
         public int $callerEnergyPercent = 100,
         ?Amount $callValue = null,
         ?string $tokenId = null,
@@ -56,8 +58,8 @@ final readonly class DeploymentRequest
         if ($bytecode->length() === 0) {
             throw new ContractException('A contract deployment requires non-empty compiled bytecode.');
         }
-        if ($originEnergyLimit < 0) {
-            throw new ContractException('A contract origin Energy limit cannot be negative.');
+        if ($originEnergyLimit <= 0) {
+            throw new ContractException('A contract origin Energy limit must be positive.');
         }
         if ($callerEnergyPercent < 0 || $callerEnergyPercent > 100) {
             throw new ContractException('Contract caller Energy percent must be between 0 and 100.');

@@ -27,7 +27,7 @@ final readonly class ContractValue
      */
     private function __construct(
         private Amount $nativeAmount,
-        private ?string $tokenId,
+        private ?int $tokenId,
         private ?Amount $tokenAmount,
     ) {
     }
@@ -49,8 +49,10 @@ final readonly class ContractValue
         if (($tokenId === null) !== ($tokenAmount === null)) {
             throw new ContractException(sprintf('%s TRC-10 value requires both token ID and token amount.', $operation));
         }
-        if ($tokenId !== null && preg_match('/^[1-9][0-9]*$/D', $tokenId) !== 1) {
-            throw new ContractException(sprintf('%s TRC-10 token ID must be a positive decimal integer.', $operation));
+        // Both TriggerSmartContract and CreateSmartContract use an int64 token_id.
+        $numericId = $tokenId === null ? null : (int) $tokenId;
+        if ($numericId !== null && ($numericId <= 0 || (string) $numericId !== $tokenId)) {
+            throw new ContractException(sprintf('%s TRC-10 token ID must be a positive int64.', $operation));
         }
         if ($tokenAmount !== null && $tokenAmount->isZero()) {
             throw new ContractException(sprintf('%s TRC-10 token amount must be positive.', $operation));
@@ -59,7 +61,7 @@ final readonly class ContractValue
             throw new ContractException(sprintf('A nonpayable %s cannot receive TRX or TRC-10 value.', $operation));
         }
 
-        return new self($native, $tokenId, $tokenAmount);
+        return new self($native, $numericId, $tokenAmount);
     }
 
     /**
@@ -81,20 +83,17 @@ final readonly class ContractValue
     /**
      * Returns call/deployment request fields including native and token values.
      *
-     * @return array<string, int|string>
+     * @return array{call_value: int, token_id?: int, call_token_value?: int}
      */
     public function requestFields(): array
     {
-        return [
-            'call_value' => $this->nativeAmount->atomicInteger(),
-            ...$this->tokenFields(),
-        ];
+        return ['call_value' => $this->nativeAmount->atomicInteger()] + $this->tokenFields();
     }
 
     /**
      * Returns token-only fields for raw contract intent structures.
      *
-     * @return array<string, int|string>
+     * @return array{}|array{token_id: int, call_token_value: int}
      */
     public function tokenFields(): array
     {

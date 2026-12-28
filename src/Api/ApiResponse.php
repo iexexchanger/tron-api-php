@@ -14,7 +14,9 @@ declare(strict_types=1);
 
 namespace IEXBase\TronAPI\Api;
 
+use IEXBase\TronAPI\Enum\ExecutionStatus;
 use IEXBase\TronAPI\Exception\NodeException;
+use IEXBase\TronAPI\Exception\ResponseDecodingException;
 
 /**
  * Wraps decoded API data with status and headers instead of returning arrays.
@@ -81,18 +83,62 @@ final readonly class ApiResponse
             || (is_array($result) && ($result['result'] ?? null) === false);
 
         if ($rejected) {
-            $container = is_array($result) ? $result : $this->data;
-            $code = isset($container['code']) && is_scalar($container['code'])
-                ? (string) $container['code']
-                : null;
-            $message = isset($container['message']) && is_scalar($container['message'])
-                ? self::decodeNodeMessage((string) $container['message'])
-                : 'The TRON node rejected the operation.';
-
-            throw new NodeException($message, $code);
+            throw $this->rejection();
         }
 
         return $this;
+    }
+
+    /**
+     * Checks node acceptance and TVM execution separately before decoding return bytes.
+     *
+     * @throws NodeException When a constant call was rejected or reverted.
+     * @throws ResponseDecodingException When the node omitted the execution envelope.
+     */
+    public function requireSuccessfulSimulation(): self
+    {
+        $this->requireAccepted();
+        $result = $this->value('result');
+        if (!is_array($result) && $result !== true) {
+            throw new ResponseDecodingException('The node omitted the contract simulation result.');
+        }
+
+        if (is_array($result) && ($result['result'] ?? null) !== true) {
+            throw $this->rejection();
+        }
+
+        // A node can handle the request successfully even when the TVM reverted.
+        $transaction = array_key_exists('transaction', $this->data)
+            ? DataDecoder::object($this->data['transaction'], 'transaction')
+            : [];
+        $results = array_key_exists('ret', $transaction)
+            ? DataDecoder::objectList($transaction['ret'], 'transaction.ret')
+            : [];
+        foreach ($results as $entry) {
+            if (ExecutionStatus::fromTransactionResult($entry) !== ExecutionStatus::Succeeded) {
+                $code = $entry['contractRet'] ?? null;
+                throw $this->rejection(is_string($code) && !in_array($code, ['DEFAULT', 'SUCCESS'], true) ? $code : null);
+            }
+        }
+        if (count($results) > 1) {
+            throw new ResponseDecodingException('A single contract simulation returned multiple execution results.');
+        }
+
+        return $this;
+    }
+
+    /**
+     * Preserves diagnostics from both nested and top-level TRON responses.
+     */
+    private function rejection(?string $executionCode = null): NodeException
+    {
+        $code = $this->value('result', 'code') ?? $this->value('code') ?? $executionCode;
+        $message = $this->value('result', 'message') ?? $this->value('message') ?? $executionCode;
+
+        return new NodeException(
+            is_scalar($message) ? self::decodeNodeMessage((string) $message) : 'The TRON node rejected the operation.',
+            is_scalar($code) ? (string) $code : null,
+        );
     }
 
     /**

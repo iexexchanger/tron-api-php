@@ -17,6 +17,7 @@ namespace IEXBase\TronAPI\Service;
 use IEXBase\TronAPI\Api\ApiClient;
 use IEXBase\TronAPI\Api\DataDecoder;
 use IEXBase\TronAPI\Api\Endpoint;
+use IEXBase\TronAPI\Contract\Abi;
 use IEXBase\TronAPI\Contract\AbiCodec;
 use IEXBase\TronAPI\Contract\ContractCall;
 use IEXBase\TronAPI\Contract\ContractCallResult;
@@ -25,14 +26,14 @@ use IEXBase\TronAPI\Contract\DecodedFunctionCall;
 use IEXBase\TronAPI\Contract\DeploymentRequest;
 use IEXBase\TronAPI\Contract\DeploymentTransaction;
 use IEXBase\TronAPI\Contract\EventLog;
-use IEXBase\TronAPI\Contract\Abi;
+use IEXBase\TronAPI\Contract\Token\Trc1155Contract;
 use IEXBase\TronAPI\Contract\Token\Trc20Contract;
 use IEXBase\TronAPI\Contract\Token\Trc721Contract;
-use IEXBase\TronAPI\Contract\Token\Trc1155Contract;
 use IEXBase\TronAPI\Enum\ConfirmationLevel;
 use IEXBase\TronAPI\Exception\ContractException;
 use IEXBase\TronAPI\Exception\ContractExecutionException;
 use IEXBase\TronAPI\Exception\NodeException;
+use IEXBase\TronAPI\Exception\ValidationException;
 use IEXBase\TronAPI\Model\EnergyEstimate;
 use IEXBase\TronAPI\Model\TransactionReceipt;
 use IEXBase\TronAPI\Transaction\Transaction;
@@ -146,17 +147,20 @@ final readonly class ContractService
         );
         $response = $this->client->request($endpoint->request($call->nodeParameters()));
         try {
-            $data = $response->requireAccepted()->data();
+            $data = $response->requireSuccessfulSimulation()->data();
         } catch (NodeException $exception) {
             $failureData = $response->value('constant_result', 0);
-            if (is_string($failureData) && $failureData !== '') {
-                throw new ContractExecutionException(
-                    $this->codec->decodeFailure($failureData, $call->abi),
-                    $exception,
-                );
+            if (!is_string($failureData) || $failureData === '') {
+                throw $exception;
+            }
+            try {
+                $failure = $this->codec->decodeFailure($failureData, $call->abi);
+            } catch (ContractException|ValidationException) {
+                // Incomplete revert bytes must not obscure the node's diagnostic.
+                throw $exception;
             }
 
-            throw $exception;
+            throw new ContractExecutionException($failure, $exception);
         }
         $resultValues = $data['constant_result'] ?? [];
         if (!is_array($resultValues) || !array_is_list($resultValues)) {

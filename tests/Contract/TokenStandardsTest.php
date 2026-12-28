@@ -59,6 +59,21 @@ final class TokenStandardsTest extends TestCase
     private const string RECIPIENT = 'TMVQGm1qAQYVdetCeGRRkTWYYrLXuHK2HC';
 
     /**
+     * Each TRC-1155 batch result must correspond to exactly one requested pair.
+     */
+    public function testTrc1155RejectsIncompleteBatchResults(): void
+    {
+        $owner = $this->owner();
+        $transport = new QueueTransport(
+            $this->constantResponse(TokenAbi::trc1155(), 'balanceOfBatch(address[],uint256[])', [['7']]),
+        );
+        $token = $this->service($transport)->trc1155(Address::fromBase58(self::CONTRACT), $owner);
+        $this->expectException(ContractException::class);
+
+        $token->balanceOfBatch([$owner, $owner], [1, 2]);
+    }
+
+    /**
      * Reads all TRC-20 metadata and account amount families exactly.
      */
     public function testTrc20ReadFamiliesUseDeclaredDecimals(): void
@@ -262,12 +277,22 @@ final class TokenStandardsTest extends TestCase
         self::assertSame('3', $value->tokenAmount()?->atomicValue());
         self::assertSame([
             'call_value' => 2_000_000,
-            'token_id' => '1002000',
+            'token_id' => 1_002_000,
             'call_token_value' => 3,
         ], $value->requestFields());
 
         $this->expectException(ContractException::class);
         ContractValue::create(Amount::fromDecimal('1'), null, null, false, 'contract operation');
+    }
+
+    /**
+     * The wire type cannot carry token identifiers beyond the signed int64 range.
+     */
+    public function testContractValueRejectsOverflowingTokenId(): void
+    {
+        $this->expectException(ContractException::class);
+
+        ContractValue::create(null, '9223372036854775808', Amount::fromAtomic(1), true, 'call');
     }
 
     /**
