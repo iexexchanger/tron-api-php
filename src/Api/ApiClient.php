@@ -14,6 +14,8 @@ declare(strict_types=1);
 
 namespace IEXBase\TronAPI\Api;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use IEXBase\TronAPI\Configuration\NodeConfiguration;
 use IEXBase\TronAPI\Enum\NodeRole;
 use IEXBase\TronAPI\Exception\HttpException;
@@ -31,6 +33,9 @@ use JsonException;
  */
 final readonly class ApiClient
 {
+    /** IMF-fixdate requires the literal GMT suffix and a UTC clock. */
+    private const string HTTP_DATE_FORMAT = 'D, d M Y H:i:s \G\M\T';
+
     /**
      * Creates a client from an explicit node topology and HTTP transport.
      */
@@ -46,6 +51,7 @@ final readonly class ApiClient
     public function request(ApiRequest $request): ApiResponse
     {
         $attempt = 0;
+        $policy = $this->configuration->retryPolicy;
 
         while (true) {
             ++$attempt;
@@ -53,17 +59,19 @@ final readonly class ApiClient
                 return $this->sendOnce($request);
             } catch (TransportException|RateLimitException|HttpException $exception) {
                 if (!$request->retryable
-                    || $attempt >= $this->configuration->retryPolicy->maximumAttempts
+                    || $attempt >= $policy->maximumAttempts
                     || ($exception instanceof TransportException && !$exception->retryable)
                     || ($exception instanceof HttpException && $exception->statusCode < 500)
                 ) {
                     throw $exception;
                 }
 
-                $retryAfter = $exception instanceof RateLimitException
-                    ? $exception->retryAfterSeconds
-                    : null;
-                $delay = $this->configuration->retryPolicy->delayMilliseconds($attempt, $retryAfter);
+                $retryAfter = $exception instanceof TransportException ? null : $exception->retryAfterSeconds;
+                // Never retry earlier than the server allows just to fit the local delay cap.
+                if ($retryAfter !== null && $retryAfter > intdiv($policy->maximumDelayMilliseconds, 1_000)) {
+                    throw $exception;
+                }
+                $delay = $policy->delayMilliseconds($attempt, $retryAfter);
                 if ($delay > 0) {
                     self::waitMilliseconds($delay);
                 }
@@ -72,9 +80,26 @@ final readonly class ApiClient
     }
 
     /**
-     * Resolves, sends, validates, and decodes a single HTTP attempt.
+     * Validates native error envelopes inside the retry loop.
      */
     private function sendOnce(ApiRequest $request): ApiResponse
+    {
+        $httpResponse = $this->sendHttp($request);
+        $data = self::decodeJson($httpResponse, associative: true);
+        if (!is_array($data)) {
+            throw new ResponseDecodingException('The TRON endpoint JSON response must be an object or list.');
+        }
+        if ($request->nodeRole !== NodeRole::JsonRpc) {
+            $this->throwForEmbeddedError($data, $httpResponse);
+        }
+
+        return new ApiResponse($data, $httpResponse->statusCode, $httpResponse->headers());
+    }
+
+    /**
+     * Applies the same routing, limits and HTTP status handling to all API protocols.
+     */
+    private function sendHttp(ApiRequest $request): HttpResponse
     {
         $httpResponse = $this->transport->send(new HttpRequest(
             $request->method,
@@ -94,56 +119,41 @@ final readonly class ApiClient
 
         if ($httpResponse->statusCode === 429) {
             $message = self::httpErrorMessage($httpResponse, 'The configured endpoint rate limit was reached.');
-            throw new RateLimitException(
-                $message,
-                self::retryAfterSeconds($httpResponse) ?? self::retryAfterFromMessage($message),
-            );
+            throw self::rateLimit($httpResponse, $message);
         }
 
         if ($httpResponse->statusCode === 403) {
             $message = self::httpErrorMessage($httpResponse, 'The configured endpoint denied the request.');
             if (self::isRateLimitMessage($message)) {
-                throw new RateLimitException(
-                    $message,
-                    self::retryAfterSeconds($httpResponse) ?? self::retryAfterFromMessage($message),
-                );
+                throw self::rateLimit($httpResponse, $message);
             }
         }
 
         if ($httpResponse->statusCode < 200 || $httpResponse->statusCode >= 300) {
-            throw new HttpException($httpResponse->statusCode, $httpResponse->body);
+            throw new HttpException(
+                $httpResponse->statusCode,
+                $httpResponse->body,
+                self::retryAfterSeconds($httpResponse),
+            );
         }
 
-        $data = $this->decodeJson($httpResponse);
-        if ($request->nodeRole !== NodeRole::JsonRpc) {
-            $this->throwForEmbeddedError($data);
-        }
-
-        return new ApiResponse($data, $httpResponse->statusCode, $httpResponse->headers());
+        return $httpResponse;
     }
 
     /**
-     * Decodes a JSON object or list and rejects silent malformed responses.
-     *
-     * @return array<mixed>
+     * Preserves integers outside the native range while decoding either API protocol.
      */
-    private function decodeJson(HttpResponse $response): array
+    private static function decodeJson(HttpResponse $response, bool $associative): mixed
     {
-        if (trim($response->body) === '') {
+        if (in_array($response->statusCode, [204, 205], true) && $response->body === '') {
             return [];
         }
 
         try {
-            $decoded = json_decode($response->body, true, 512, JSON_THROW_ON_ERROR);
+            return json_decode($response->body, $associative, 512, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
         } catch (JsonException $exception) {
             throw new ResponseDecodingException('The TRON endpoint returned malformed JSON.', 0, $exception);
         }
-
-        if (!is_array($decoded)) {
-            throw new ResponseDecodingException('The TRON endpoint JSON response must be an object or list.');
-        }
-
-        return $decoded;
     }
 
     /**
@@ -151,7 +161,7 @@ final readonly class ApiClient
      *
      * @param array<mixed> $data Decoded response data.
      */
-    private function throwForEmbeddedError(array $data): void
+    private function throwForEmbeddedError(array $data, HttpResponse $response): void
     {
         $error = $data['Error'] ?? $data['error'] ?? null;
         if ($error === null) {
@@ -170,10 +180,21 @@ final readonly class ApiClient
 
         $message = is_string($message) ? $message : 'The TRON endpoint returned an unknown error.';
         if (self::isRateLimitMessage($message)) {
-            throw new RateLimitException($message, self::retryAfterFromMessage($message));
+            throw self::rateLimit($response, $message);
         }
 
         throw new NodeException($message, $code);
+    }
+
+    /**
+     * Honors the same header precedence for HTTP errors and native rate-limit envelopes.
+     */
+    private static function rateLimit(HttpResponse $response, string $message): RateLimitException
+    {
+        return new RateLimitException(
+            $message,
+            self::retryAfterSeconds($response) ?? self::retryAfterFromMessage($message),
+        );
     }
 
     /**
@@ -182,7 +203,7 @@ final readonly class ApiClient
     private static function httpErrorMessage(HttpResponse $response, string $fallback): string
     {
         try {
-            $decoded = json_decode($response->body, true, 512, JSON_THROW_ON_ERROR);
+            $decoded = json_decode($response->body, true, 512, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
         } catch (JsonException) {
             return $fallback;
         }
@@ -200,13 +221,25 @@ final readonly class ApiClient
     }
 
     /**
-     * Parses a non-negative integer Retry-After header expressed in seconds.
+     * Converts a Retry-After delay or HTTP date to the remaining number of seconds.
      */
     private static function retryAfterSeconds(HttpResponse $response): ?int
     {
         $value = $response->headerLine('Retry-After');
 
-        return $value !== null && ctype_digit($value) ? (int) $value : null;
+        if ($value === null || str_contains($value, "\0")) {
+            return null;
+        }
+        $value = trim($value);
+        if (ctype_digit($value)) {
+            return (int) $value;
+        }
+        $date = DateTimeImmutable::createFromFormat(self::HTTP_DATE_FORMAT, $value, new DateTimeZone('GMT'));
+        if ($date === false || $date->format(self::HTTP_DATE_FORMAT) !== $value) {
+            return null;
+        }
+
+        return max(0, $date->getTimestamp() - time());
     }
 
     /**
@@ -227,7 +260,8 @@ final readonly class ApiClient
     private static function isRateLimitMessage(string $message): bool
     {
         return preg_match(
-            '/\brate(?:[\s_-]+)?limit\b|\bquota\b|\btoo many\b|\bexceeded\b|\bsuspend(?:ed|sion)?\b/i',
+            '/\b(?:rate[\s_-]*limits?|quota|too many requests|request frequency|requests? per (?:second|day)|'
+                . 'request limit|frequency limit|suspend(?:ed)? for \d+\s*(?:s|seconds?))\b/i',
             $message,
         ) === 1;
     }

@@ -24,10 +24,12 @@ final class HttpException extends TronApiException
      *
      * @param int    $statusCode HTTP response status code.
      * @param string $responseBody Unmodified response body for diagnostics.
+     * @param int|null $retryAfterSeconds Minimum wait requested by the server, when available.
      */
     public function __construct(
         public readonly int $statusCode,
         public readonly string $responseBody,
+        public readonly ?int $retryAfterSeconds = null,
     ) {
         parent::__construct(sprintf('TRON endpoint returned HTTP %d.', $statusCode), $statusCode);
     }

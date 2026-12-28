@@ -26,19 +26,19 @@ use IEXBase\TronAPI\Exception\ConfigurationException;
  * Native/indexer values are base URIs, while JSON-RPC stores the complete
  * endpoint because self-hosted nodes serve it at the root of a separate port.
  */
-final class NodeConfiguration
+final readonly class NodeConfiguration
 {
     /** @var array<string, string|null> */
-    private readonly array $roleUris;
+    private array $roleUris;
 
     /** @var array<string, string> */
-    private readonly array $defaultHeaders;
+    private array $defaultHeaders;
 
     /** @var array<string, array<string, string>> */
-    private readonly array $authenticationHeadersByRole;
+    private array $authenticationHeadersByRole;
 
     /**
-     * Creates a fully validated immutable-style node configuration.
+     * Creates a fully validated immutable node configuration.
      *
      * @param Network                   $network Selected public or custom network.
      * @param string                    $fullNodeUri FullNode base URI.
@@ -53,15 +53,15 @@ final class NodeConfiguration
      * @param array<array-key, mixed> $authenticationHeadersByRole Untrusted secret headers keyed by node-role value.
      */
     private function __construct(
-        public readonly Network $network,
+        public Network $network,
         string $fullNodeUri,
         string $solidityNodeUri,
         ?string $indexerUri,
         ?string $jsonRpcUri,
-        public readonly float $connectTimeoutSeconds,
-        public readonly float $requestTimeoutSeconds,
-        public readonly int $maximumResponseBytes,
-        public readonly RetryPolicy $retryPolicy,
+        public float $connectTimeoutSeconds,
+        public float $requestTimeoutSeconds,
+        public int $maximumResponseBytes,
+        public RetryPolicy $retryPolicy,
         array $defaultHeaders,
         #[\SensitiveParameter]
         array $authenticationHeadersByRole,
@@ -102,7 +102,7 @@ final class NodeConfiguration
             NodeRole::FullNode->value => self::validateBaseUri($fullNodeUri),
             NodeRole::SolidityNode->value => self::validateBaseUri($solidityNodeUri),
             NodeRole::Indexer->value => $indexerUri === null ? null : self::validateBaseUri($indexerUri),
-            NodeRole::JsonRpc->value => $jsonRpcUri === null ? null : self::validateBaseUri($jsonRpcUri),
+            NodeRole::JsonRpc->value => $jsonRpcUri === null ? null : self::validateUri($jsonRpcUri),
         ];
     }
 
@@ -288,6 +288,14 @@ final class NodeConfiguration
      */
     private static function validateBaseUri(string $uri): string
     {
+        return rtrim(self::validateUri($uri), '/');
+    }
+
+    /**
+     * Preserves complete endpoint paths, including their final slash.
+     */
+    private static function validateUri(string $uri): string
+    {
         $parts = parse_url($uri);
         if ($parts === false
             || !isset($parts['scheme'], $parts['host'])
@@ -300,7 +308,7 @@ final class NodeConfiguration
             throw new ConfigurationException('A node base URI must be an absolute HTTP(S) URI without credentials, query, or fragment.');
         }
 
-        return rtrim($uri, '/');
+        return $uri;
     }
 
     /**

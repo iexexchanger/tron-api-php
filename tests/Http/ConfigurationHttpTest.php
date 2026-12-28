@@ -42,6 +42,156 @@ use PHPUnit\Framework\TestCase;
 final class ConfigurationHttpTest extends TestCase
 {
     /**
+     * A provider may express the next permitted request as an HTTP date.
+     */
+    public function testRetryAfterHttpDateIsHonored(): void
+    {
+        $date = gmdate('D, d M Y H:i:s', time() + 60) . ' GMT';
+        $transport = new QueueTransport(HttpResponseFactory::json(['error' => 'quota'], 429, ['Retry-After' => [$date]]));
+        $client = new ApiClient(NodeConfiguration::custom(
+            'https://node.example',
+            retryPolicy: new RetryPolicy(2, 0, 0, 0),
+        ), $transport);
+        try {
+            $client->request(Endpoint::GetPendingTransactionCount->request());
+            self::fail('An explicit server delay must be honored.');
+        } catch (RateLimitException $exception) {
+            self::assertGreaterThan(0, $exception->retryAfterSeconds);
+            self::assertCount(1, $transport->requests());
+        }
+    }
+
+    /**
+     * A maintenance window longer than the configured delay must stop an otherwise retryable read.
+     */
+    public function testServiceUnavailableRespectsRetryAfter(): void
+    {
+        $transport = new QueueTransport(
+            new HttpResponse(503, ['Retry-After' => ['30']], 'maintenance'),
+            HttpResponseFactory::json(['count' => 2]),
+        );
+        $client = new ApiClient(NodeConfiguration::custom(
+            'https://node.example',
+            retryPolicy: new RetryPolicy(2, 0, 0, 0),
+        ), $transport);
+
+        try {
+            $client->request(Endpoint::GetPendingTransactionCount->request());
+            self::fail('The server delay exceeds the retry budget.');
+        } catch (HttpException $exception) {
+            self::assertSame(503, $exception->statusCode);
+            self::assertSame('maintenance', $exception->responseBody);
+            self::assertSame(30, $exception->retryAfterSeconds);
+            self::assertCount(1, $transport->requests());
+        }
+    }
+
+    /**
+     * Native nodes can signal throttling inside a successful HTTP envelope.
+     */
+    public function testEmbeddedRateLimitHonorsTheHeaderBeforeTheMessage(): void
+    {
+        $transport = new QueueTransport(
+            HttpResponseFactory::json(['Error' => 'Rate limit, retry in 0s'], 200, ['retry-after' => ['7']]),
+            HttpResponseFactory::json(['count' => 2]),
+        );
+        $client = new ApiClient(NodeConfiguration::custom(
+            'https://node.example',
+            retryPolicy: new RetryPolicy(2, 0, 0, 0),
+        ), $transport);
+
+        try {
+            $client->request(Endpoint::GetPendingTransactionCount->request());
+            self::fail('The explicit header must take precedence over a message hint.');
+        } catch (RateLimitException $exception) {
+            self::assertSame(7, $exception->retryAfterSeconds);
+            self::assertCount(1, $transport->requests());
+        }
+    }
+
+    /**
+     * A zero delay still permits an immediate retry of a read.
+     */
+    public function testServiceUnavailableWithZeroDelayCanRecover(): void
+    {
+        $transport = new QueueTransport(
+            new HttpResponse(503, ['Retry-After' => ['0']], ''),
+            HttpResponseFactory::json(['count' => 2]),
+        );
+        $client = new ApiClient(NodeConfiguration::custom(
+            'https://node.example',
+            retryPolicy: new RetryPolicy(2, 0, 0, 0),
+        ), $transport);
+
+        self::assertSame(2, $client->request(Endpoint::GetPendingTransactionCount->request())->value('count'));
+        self::assertCount(2, $transport->requests());
+    }
+
+    /**
+     * Keeps a routing-sensitive trailing slash on a complete JSON-RPC endpoint.
+     */
+    public function testCustomRpcUriIsUsedVerbatim(): void
+    {
+        $configuration = NodeConfiguration::custom('https://node.example/', jsonRpcUri: 'https://rpc.example/v1/');
+        self::assertSame('https://rpc.example/v1/', $configuration->requestUri(NodeRole::JsonRpc, '/jsonrpc'));
+        self::assertSame('https://node.example/wallet/getaccount', $configuration->requestUri(NodeRole::FullNode, '/wallet/getaccount'));
+    }
+
+    /**
+     * Preserves integers too large for PHP even inside fields unknown to the SDK.
+     */
+    public function testOversizedJsonIntegerIsDecodedAsDecimalText(): void
+    {
+        $transport = new QueueTransport(new HttpResponse(200, [], '{"custom":18446744073709551615}'));
+        $client = new ApiClient(NodeConfiguration::custom('https://node.example'), $transport);
+        $response = $client->request(Endpoint::GetPendingTransactionCount->request());
+
+        self::assertSame('18446744073709551615', $response->value('custom'));
+    }
+
+    /**
+     * A blank HTTP 200 body cannot stand in for the empty JSON object of an unknown account.
+     */
+    public function testBlankJsonResponseIsRejected(): void
+    {
+        $transport = new QueueTransport(new HttpResponse(200, [], " \n"));
+        $client = new ApiClient(NodeConfiguration::custom('https://node.example'), $transport);
+        $this->expectException(ResponseDecodingException::class);
+
+        $client->request(Endpoint::GetAccount->request());
+    }
+
+    /**
+     * Reports a permanent request error once even if the message contains "exceeded".
+     */
+    public function testRequestRangeErrorIsNotRetried(): void
+    {
+        $transport = new QueueTransport(HttpResponseFactory::json(['Error' => 'Block range exceeded maximum size']));
+        $client = new ApiClient(NodeConfiguration::custom(
+            'https://node.example',
+            retryPolicy: new RetryPolicy(2, 0, 0, 0),
+        ), $transport);
+        $this->expectException(NodeException::class);
+
+        $client->request(Endpoint::GetPendingTransactionCount->request());
+    }
+
+    /**
+     * Returns control when the server requires a longer delay than the caller allows.
+     */
+    public function testRetryAfterBeyondTheDelayBudgetDoesNotRetryEarly(): void
+    {
+        $transport = new QueueTransport(HttpResponseFactory::json(['error' => 'quota'], 429, ['Retry-After' => ['60']]));
+        $client = new ApiClient(NodeConfiguration::custom(
+            'https://node.example',
+            retryPolicy: new RetryPolicy(2, 0, 0, 0),
+        ), $transport);
+        $this->expectException(RateLimitException::class);
+
+        $client->request(Endpoint::GetPendingTransactionCount->request());
+    }
+
+    /**
      * Routes each API role to an independently configured base URI.
      */
     public function testCustomTopologyRoutesRolesIndependently(): void
