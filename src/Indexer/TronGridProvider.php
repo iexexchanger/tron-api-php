@@ -226,7 +226,7 @@ final readonly class TronGridProvider implements
             throw new NodeException('The indexed-data provider rejected the request.');
         }
 
-        return DataDecoder::objectList($response->value('data') ?? [], 'data');
+        return DataDecoder::objectList($response->value('data'), 'data');
     }
 
     /**

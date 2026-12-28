@@ -19,6 +19,7 @@ use IEXBase\TronAPI\Configuration\NodeConfiguration;
 use IEXBase\TronAPI\Enum\HttpMethod;
 use IEXBase\TronAPI\Enum\SortOrder;
 use IEXBase\TronAPI\Exception\NodeException;
+use IEXBase\TronAPI\Exception\ResponseDecodingException;
 use IEXBase\TronAPI\Exception\ValidationException;
 use IEXBase\TronAPI\Indexer\EventSearch;
 use IEXBase\TronAPI\Indexer\IndexerPage;
@@ -43,8 +44,61 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(IndexerPage::class)]
 final class TronGridProviderTest extends TestCase
 {
+    /**
+     * A missing page payload must never terminate pagination as an empty result.
+     */
+    public function testSuccessfulResponseRequiresAnExplicitRecordList(): void
+    {
+        $provider = $this->provider(new QueueTransport(
+            HttpResponseFactory::json(['success' => true, 'data' => []]),
+            HttpResponseFactory::json(['success' => true]),
+        ));
+        self::assertCount(0, $provider->trc20Information(new PageRequest()));
+        $this->expectException(ResponseDecodingException::class);
+
+        $provider->trc20Information(new PageRequest());
+    }
+
     private const string ACCOUNT = 'TMVQGm1qAQYVdetCeGRRkTWYYrLXuHK2HC';
     private const string CONTRACT = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
+
+    /**
+     * Preserves unknown page fields and cursor bytes on each account, transaction and event path.
+     */
+    public function testProviderRoutesAndLosslessPagination(): void
+    {
+        $account = Address::fromBase58(self::ACCOUNT);
+        $contract = Address::fromBase58(self::CONTRACT);
+        $id = str_repeat('ab', 32);
+        $items = [['extension' => ['exact' => '9007199254740993']]];
+        $metadata = ['fingerprint' => 'opaque==', 'provider_extra' => 17];
+        $response = HttpResponseFactory::json(['success' => true, 'data' => $items, 'meta' => $metadata]);
+        $transport = new QueueTransport(...array_fill(0, 8, $response));
+        $provider = $this->provider($transport);
+        $page = new PageRequest(10, 'cursor+==');
+        $events = new EventSearch($page);
+        self::assertSame(['limit' => 10, 'cursor' => 'cursor+=='], $page->values());
+        self::assertSame($items[0], $provider->account($account));
+        $pages = [
+            '/v1/accounts/' . self::ACCOUNT . '/transactions/trc20' => $provider->trc20Transactions($account, new TransactionSearch($page)),
+            '/v1/accounts/' . self::ACCOUNT . '/internal-transactions' => $provider->internalTransactions($account, $page),
+            '/v1/transactions/' . $id . '/internal-transactions' => $provider->transactionInternalTransactions(strtoupper($id), $page),
+            '/v1/transactions/' . $id . '/events' => $provider->transactionEvents($id, $page),
+            '/v1/blocks/17/events' => $provider->blockEvents(17, $events),
+            '/v1/blocks/latest/events' => $provider->latestBlockEvents($events),
+            '/v1/contracts/' . self::CONTRACT . '/tokens' => $provider->contractTokens($contract, $page),
+        ];
+        $position = 1;
+        foreach ($pages as $path => $result) {
+            $request = $transport->request($position++);
+            self::assertSame('https://indexer.example' . $path, $request->uri);
+            self::assertSame('cursor+==', $request->parameters['fingerprint']);
+            self::assertSame($metadata, $result->metadata());
+            self::assertSame($items, $result->items());
+            self::assertSame($items, iterator_to_array($result));
+            self::assertSame('opaque==', $result->jsonSerialize()['next_cursor']);
+        }
+    }
 
     /**
      * Converts all neutral transaction filters into one TronGrid query.
