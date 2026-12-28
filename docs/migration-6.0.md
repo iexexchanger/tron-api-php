@@ -8,8 +8,8 @@ and provider coupling would also retain their failure modes.
 
 | 5.x | 6.0 |
 | --- | --- |
-| PHP 7.x/8.x compatibility varied by dependency | PHP 8.4 only |
-| Legacy HTTP provider | Guzzle 8 transport behind `TransportInterface` |
+| PHP 7.x/8.x compatibility varied by dependency | 64-bit PHP 8.4 or 8.5 |
+| Legacy HTTP provider | Guzzle 7.19.1+ (7.x) or 8.8.1+ (8.x) behind `TransportInterface` |
 | Mixed integer/float amounts | Exact `Amount` and decimal-string atomic values |
 | Global address/private-key state | Address and signer passed explicitly |
 | Node-side account creation | Local secp256k1 or BIP-39/BIP-32 wallet |

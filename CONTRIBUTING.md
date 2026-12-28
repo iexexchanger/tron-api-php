@@ -1,6 +1,6 @@
 # Contributing to TronAPI
 
-TronAPI 6.0 targets PHP 8.4 and follows the current official TRON protocol
+TronAPI 6.0 supports 64-bit PHP 8.4 and 8.5 and follows the current official TRON protocol
 documentation and java-tron behavior.
 
 ## Development setup
@@ -11,7 +11,9 @@ composer check
 ```
 
 Required PHP extensions are declared in `composer.json`. Do not bypass platform
-requirements.
+requirements. Tests use `proc_open` and ephemeral loopback TCP ports. Run
+`composer style` for a read-only PSR-12 check. Apply formatting with
+`vendor/bin/pint src tests examples`. Test both Guzzle 7 and 8 for HTTP changes.
 
 ## Code rules
 
