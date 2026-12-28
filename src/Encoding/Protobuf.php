@@ -29,12 +29,12 @@ final class Protobuf
     private const int MAX_FIELD_NUMBER = 536_870_911;
 
     /**
-     * Encodes a proto3 signed integer field and omits its zero default.
+     * Encodes a proto3 signed integer. Map entries must emit even zero keys and values.
      */
-    public static function integerField(int $fieldNumber, int|string $value): string
+    public static function integerField(int $fieldNumber, int|string $value, bool $emitDefault = false): string
     {
         $integer = self::signedInt64($value);
-        if (gmp_cmp($integer, 0) === 0) {
+        if (!$emitDefault && gmp_cmp($integer, 0) === 0) {
             return '';
         }
 
@@ -124,12 +124,11 @@ final class Protobuf
 
         $bytes = '';
         do {
-            $quotient = gmp_div_q($value, 128);
             $remainder = gmp_mod($value, 128);
-            $byte = gmp_intval($remainder);
-            $value = $quotient;
-            $bytes .= chr($byte | (gmp_cmp($value, 0) > 0 ? 0x80 : 0));
-        } while (gmp_cmp($value, 0) > 0);
+            $value = gmp_div_q($value, 128);
+            $hasMore = gmp_cmp($value, 0) > 0;
+            $bytes .= pack('C', gmp_intval($remainder) | ($hasMore ? 0x80 : 0));
+        } while ($hasMore);
 
         return $bytes;
     }

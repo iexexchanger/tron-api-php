@@ -22,9 +22,9 @@ use IEXBase\TronAPI\Enum\ContractType;
 use IEXBase\TronAPI\Exception\TransactionException;
 use IEXBase\TronAPI\Exception\ValidationException;
 use IEXBase\TronAPI\Tests\Support\TransactionFixture;
+use IEXBase\TronAPI\Transaction\ContractWireEncoder;
 use IEXBase\TronAPI\Transaction\Permission;
 use IEXBase\TronAPI\Transaction\PermissionSet;
-use IEXBase\TronAPI\Transaction\ContractWireEncoder;
 use IEXBase\TronAPI\Transaction\Transaction;
 use IEXBase\TronAPI\Transaction\TransactionIntent;
 use IEXBase\TronAPI\Transaction\TransactionSigner;
@@ -53,6 +53,28 @@ final class TransactionSecurityTest extends TestCase
     private const string OWNER_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
     private const string SECOND_KEY = '0000000000000000000000000000000000000000000000000000000000000002';
     private const string RECIPIENT = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
+
+    /**
+     * Reference bytes generated from protocol.ProposalCreateContract with protobuf 7.37.1.
+     * Map entries serialize both fields even when the key or value equals zero.
+     */
+    public function testProposalMapMatchesIndependentProtobufVectors(): void
+    {
+        $owner = Address::fromHex('41' . str_repeat('00', 20));
+        $encoder = new ContractWireEncoder();
+
+        foreach ([
+            [1, 2, '120408011002'],
+            [0, 2, '120408001002'],
+            [1, 0, '120408011000'],
+            [0, 0, '120408001000'],
+        ] as [$key, $value, $expected]) {
+            $bytes = $encoder->encode('ProposalCreateContract', $owner, [
+                'parameters' => [['key' => $key, 'value' => $value]],
+            ]);
+            self::assertSame('0a15' . $owner->toHex() . $expected, bin2hex($bytes));
+        }
+    }
 
     /**
      * Accepts a node transaction only when every approved field matches.

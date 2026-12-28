@@ -30,7 +30,7 @@ use IEXBase\TronAPI\Value\ByteString;
  * from implementing protobuf rules independently. The resulting bytes are used
  * only for integrity comparison; transaction creation remains a node operation.
  *
- * @phpstan-type FieldSchema array{number: int, kind: string, message?: string, repeated?: bool}
+ * @phpstan-type FieldSchema array{number: int, kind: string, message?: string, repeated?: bool, emitDefault?: bool}
  * @phpstan-type MessageSchema array<string, FieldSchema>
  */
 final class ContractWireEncoder
@@ -257,8 +257,8 @@ final class ContractWireEncoder
             'vote_count' => ['number' => 2, 'kind' => 'integer'],
         ],
         'ProposalParameter' => [
-            'key' => ['number' => 1, 'kind' => 'integer'],
-            'value' => ['number' => 2, 'kind' => 'integer'],
+            'key' => ['number' => 1, 'kind' => 'integer', 'emitDefault' => true],
+            'value' => ['number' => 2, 'kind' => 'integer', 'emitDefault' => true],
         ],
         'Permission' => [
             'type' => ['number' => 1, 'kind' => 'integer'],
@@ -384,7 +384,7 @@ final class ContractWireEncoder
             'address' => Protobuf::bytesField($number, $this->addressBytes($value, $label)),
             'text' => Protobuf::bytesField($number, $this->text($value, $label)),
             'hex' => Protobuf::bytesField($number, $this->hexBytes($value, $label)),
-            'integer' => Protobuf::integerField($number, $this->integer($value, $label)),
+            'integer' => Protobuf::integerField($number, $this->integer($value, $label), $schema['emitDefault'] ?? false),
             'boolean' => Protobuf::booleanField($number, $this->boolean($value, $label)),
             'resource' => Protobuf::integerField($number, $this->resourceCode($value, $label)),
             'abi_entry_type' => Protobuf::integerField($number, $this->abiEntryType($value, $label)),
