@@ -4,6 +4,13 @@ All notable changes to TronAPI are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Restored private key exports for generated demo accounts in examples 01,
+  18 and 19. Example 18 also shows the mnemonic, entropy, first xprv and
+  account xpub. Supplying a mnemonic or nonempty passphrase suppresses wallet
+  exports. Example 19 keeps a supplied signing key private.
+
 ## [6.0.4] - 2026-12-28
 
 ### Added

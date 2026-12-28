@@ -19,10 +19,24 @@ $mnemonic = $wallet->mnemonic();
 $firstPath = DerivationPath::tronAccount(account: 0, change: 0, index: 0);
 $firstAccount = $wallet->account($firstPath);
 
+// The account xpub can derive the next address without a private key.
 $accountXpub = $wallet->accountExtendedPublicKey(0);
 $secondWatchOnlyAccount = ExtendedKey::fromBase58($accountXpub)->derivePath('0/1');
 
+$exports = [];
+if ($configuredMnemonic === null && $passphrase === '') {
+    // Only display recovery material for a disposable wallet created by this demo.
+    $exports = [
+        'mnemonic' => $mnemonic->export(),
+        'entropy' => $mnemonic->exportEntropy(),
+        'first_private_key' => $firstAccount->signer()->exportPrivateKey(),
+        'first_xprv' => $firstAccount->exportPrivate(),
+        'account_xpub' => $accountXpub,
+    ];
+}
+
 ExampleEnvironment::output([
+    ...$exports,
     'word_count' => $mnemonic->wordCount(),
     'first_path' => (string) $firstPath,
     'first_address' => $firstAccount->address(),

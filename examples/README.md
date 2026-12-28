@@ -17,24 +17,69 @@ SolidityNode, indexer, and JSON-RPC endpoints.
 
 ## Local key examples
 
-Generate an ephemeral account, inspect its public key and addresses, and
-convert exact TRX amounts.
+Run these examples offline with no wallet settings. Each run creates a fresh
+demo account and prints its keys as JSON. **Never fund these addresses or
+use the printed keys in an application.**
 
 ```bash
 php examples/01-addresses-and-amounts.php
+php examples/18-hierarchical-wallet.php
+php examples/19-message-signature.php
 ```
 
-Derive two public addresses from a BIP-39/BIP-32 wallet. The second derivation
-uses a watch-only branch.
+- **01** prints `account.private_key`, the corresponding public key, three
+  address representations and exact amounts in sun and TRX.
+- **18** prints the BIP-39 `mnemonic` and its hexadecimal `entropy`. The first
+  key pair and `first_xprv` belong to `m/44'/195'/0'/0/0`. The `account_xpub`
+  belongs to `m/44'/195'/0'` and derives `0/1` for a second, watch-only address.
+- **19** prints the generated `private_key`, signs a message and recovers the
+  address from the signature. Compare `address` with `recovered_address`.
+
+To check the exports from example 18, save this snippet as `restore-demo.php`
+in the project root. It restores the first address from both the entropy and
+the extended private key. The account xpub reproduces the second address.
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use IEXBase\TronAPI\Crypto\Wallet\ExtendedKey;
+use IEXBase\TronAPI\Crypto\Wallet\HierarchicalWallet;
+use IEXBase\TronAPI\Crypto\Wallet\MnemonicPhrase;
+
+require __DIR__ . '/vendor/autoload.php';
+
+$demo = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
+if (!isset($demo['entropy'])) {
+    throw new RuntimeException('Run example 18 without TRON_MNEMONIC or TRON_PASSPHRASE.');
+}
+
+$phrase = MnemonicPhrase::fromEntropy($demo['entropy']);
+$wallet = HierarchicalWallet::fromMnemonic($phrase);
+$first = $wallet->address($demo['first_path']);
+$sameAddress = ExtendedKey::fromBase58($demo['first_xprv'])->address();
+$second = ExtendedKey::fromBase58($demo['account_xpub'])->derivePath('0/1')->address();
+
+var_dump(
+    $phrase->export() === $demo['mnemonic'],
+    $first->toBase58() === $demo['first_address'],
+    $first->equals($sameAddress),
+    $second->toBase58() === $demo['second_watch_only_address'],
+);
+```
+
+Pipe the generated JSON directly to the snippet. Expect four `bool(true)` lines.
 
 ```bash
-php examples/18-hierarchical-wallet.php
+php examples/18-hierarchical-wallet.php | php restore-demo.php
 ```
 
-Set `TRON_MNEMONIC` and optional `TRON_PASSPHRASE` to restore an existing
-derivation. Spaces in `TRON_PASSPHRASE` and `TRON_MESSAGE` are significant.
-Examples 01, 18 and 19 omit private keys and recovery data. New demo wallets
-are discarded on exit. Do not fund them.
+To restore a wallet, set `TRON_MNEMONIC` and optionally `TRON_PASSPHRASE`.
+Example 18 omits all five export fields when a mnemonic or a nonempty
+passphrase is supplied. Example 19 signs with `TRON_PRIVATE_KEY` when supplied
+and omits that key from the output. Spaces in `TRON_PASSPHRASE` and
+`TRON_MESSAGE` are significant.
 
 ## Balances
 
@@ -138,7 +183,7 @@ php examples/09-send-trc20-transaction.php
 
 | File | Demonstrates |
 | --- | --- |
-| `01-addresses-and-amounts.php` | Ephemeral account, public key, Base58/hex addresses, exact TRX/sun |
+| `01-addresses-and-amounts.php` | Generated private and public keys, Base58/hex addresses, exact TRX/sun |
 | `02-account-block-and-network.php` | TRX/TRC-10 balances, account resources, blocks, node and chain prices |
 | `03-custom-node-topology.php` | Independent FullNode, SolidityNode, indexer, JSON-RPC and role-specific authentication |
 | `04-send-trx-transaction.php` | Verified TRX transfer, memo, Bandwidth estimate, local signature, optional broadcast |
@@ -155,8 +200,8 @@ php examples/09-send-trc20-transaction.php
 | `15-witnesses-and-governance.php` | Super Representatives, proposals and maintenance time |
 | `16-native-exchange-and-market.php` | Native exchange list, market pairs, orders and prices |
 | `17-low-level-endpoints.php` | Typed low-level access and active shielded TRC-20 routes |
-| `18-hierarchical-wallet.php` | BIP-39/BIP-32/BIP-44 and watch-only public derivation |
-| `19-message-signature.php` | Local key generation plus TronWeb-compatible Message Signature V2 sign/recover/verify |
+| `18-hierarchical-wallet.php` | Mnemonic, entropy, BIP-44 path, key pair, xprv, xpub and watch-only derivation |
+| `19-message-signature.php` | Demo key export and TronWeb-compatible Message Signature V2 sign/recover/verify |
 
 Each script validates required values and throws a descriptive exception when
 an environment variable, address, response field, or node capability is

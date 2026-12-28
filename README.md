@@ -264,8 +264,12 @@ The complete coverage map is documented in [API coverage](docs/api-coverage.md).
 
 Public-network examples default to Shasta. A broadcast requires
 `TRON_BROADCAST=1`. Transaction examples read private keys from the environment
-and sign locally. Examples 01, 18 and 19 omit private wallet exports. Generated
-demo accounts are ephemeral. Never fund an address produced by these examples.
+and sign locally.
+
+Run [the local key examples](examples/README.md#local-key-examples) without
+wallet settings to see private keys, a recovery phrase, entropy, xprv and xpub.
+They print the keys for disposable accounts. Never fund these addresses.
+Examples 18 and 19 omit exports when using a supplied wallet or signing key.
 
 ```bash
 TRON_NETWORK=shasta \
@@ -293,7 +297,7 @@ The numbered examples cover:
 15. witnesses and governance;
 16. native exchanges and market orders;
 17. low-level/current-future endpoint access and active shielded TRC-20 routes;
-18. BIP-39/BIP-32 wallet derivation and watch-only addresses;
+18. BIP-39 recovery phrase, entropy, BIP-32 key exports and watch-only addresses;
 19. Message Signature V2.
 
 ## Documentation

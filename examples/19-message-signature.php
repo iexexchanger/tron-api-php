@@ -13,14 +13,20 @@ $message = ExampleEnvironment::exactValue(
     'Sign in to example.test; nonce=replace-with-a-single-use-server-nonce',
 );
 $configuredPrivateKey = ExampleEnvironment::optional('TRON_PRIVATE_KEY');
-$signer = $configuredPrivateKey === null
-    ? LocalPrivateKeySigner::generate()
-    : new LocalPrivateKeySigner($configuredPrivateKey);
+if ($configuredPrivateKey === null) {
+    $signer = LocalPrivateKeySigner::generate();
+    $exports = ['private_key' => $signer->exportPrivateKey()];
+} else {
+    $signer = new LocalPrivateKeySigner($configuredPrivateKey);
+    $exports = [];
+}
+
 $signature = MessageSigner::sign($message, $signer);
 $wireSignature = $signature->toMessageHex();
 
 ExampleEnvironment::output([
     'message' => $message,
+    ...$exports,
     'public_key' => $signer->publicKeyHex(),
     'address' => $signer->address(),
     'digest' => MessageSigner::digest($message),

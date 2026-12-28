@@ -14,6 +14,9 @@ declare(strict_types=1);
 
 namespace IEXBase\TronAPI\Tests\Examples;
 
+use IEXBase\TronAPI\Crypto\LocalPrivateKeySigner;
+use IEXBase\TronAPI\Crypto\Wallet\HierarchicalWallet;
+use IEXBase\TronAPI\Crypto\Wallet\MnemonicPhrase;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
 
@@ -24,40 +27,85 @@ use PHPUnit\Framework\TestCase;
 final class ExampleCatalogTest extends TestCase
 {
     /**
-     * Keeps illustrative console output free of private wallet exports.
+     * Checks that the exported demo keys control the displayed and recovered addresses.
      */
-    public function testExamplesAvoidPrintingPrivateWalletExports(): void
+    public function testGeneratedKeysMatchTheExampleAddresses(): void
     {
         $addresses = $this->runLocalExample('01-addresses-and-amounts');
         self::assertIsArray($addresses['account']);
-        self::assertArrayNotHasKey('private_key', $addresses['account']);
-        self::assertTrue($addresses['account']['round_trip_matches']);
-
-        $wallet = $this->runLocalExample('18-hierarchical-wallet');
-        foreach (['mnemonic', 'entropy', 'first_private_key', 'first_xprv', 'account_xpub'] as $field) {
-            self::assertArrayNotHasKey($field, $wallet);
-        }
-        self::assertFalse($wallet['watch_only_has_private_key']);
+        $account = $addresses['account'];
+        self::assertIsString($account['private_key']);
+        $signer = new LocalPrivateKeySigner($account['private_key']);
+        self::assertSame($signer->address()->toBase58(), $account['base58_address']);
+        self::assertSame($signer->publicKeyHex(), $account['public_key']);
+        self::assertTrue($account['round_trip_matches']);
 
         $signature = $this->runLocalExample('19-message-signature');
-        self::assertArrayNotHasKey('private_key', $signature);
+        self::assertIsString($signature['private_key']);
+        $messageSigner = new LocalPrivateKeySigner($signature['private_key']);
+        self::assertSame($messageSigner->address()->toBase58(), $signature['recovered_address']);
         self::assertSame("  example\n", $signature['message']);
         self::assertTrue($signature['verified']);
     }
 
     /**
-     * Executes only local examples with a fresh environment and a synthetic message.
+     * Restores the demo wallet and verifies both the private and watch-only derivations.
+     */
+    public function testGeneratedWalletExportsDescribeTheSameWallet(): void
+    {
+        $output = $this->runLocalExample('18-hierarchical-wallet');
+        self::assertIsString($output['mnemonic']);
+        $phrase = MnemonicPhrase::parse($output['mnemonic']);
+        self::assertSame($phrase->exportEntropy(), $output['entropy']);
+        self::assertSame($phrase->wordCount(), $output['word_count']);
+
+        $wallet = HierarchicalWallet::fromMnemonic($phrase);
+        $first = $wallet->account();
+        self::assertSame("m/44'/195'/0'/0/0", $output['first_path']);
+        self::assertSame($first->address()->toBase58(), $output['first_address']);
+        self::assertSame($first->signer()->exportPrivateKey(), $output['first_private_key']);
+        self::assertSame($first->publicKeyHex(), $output['first_public_key']);
+        self::assertSame($first->exportPrivate(), $output['first_xprv']);
+        self::assertSame($wallet->accountExtendedPublicKey(), $output['account_xpub']);
+        self::assertSame($wallet->address("m/44'/195'/0'/0/1")->toBase58(), $output['second_watch_only_address']);
+        self::assertFalse($output['watch_only_has_private_key']);
+    }
+
+    /**
+     * Exercises the configured paths with synthetic inputs, including a whitespace passphrase.
+     */
+    public function testConfiguredWalletAndSignerKeepTheirExportsPrivate(): void
+    {
+        $phrase = MnemonicPhrase::fromEntropy(str_repeat('0', 32));
+        $restored = $this->runLocalExample('18-hierarchical-wallet', ['TRON_MNEMONIC' => $phrase->export()]);
+        self::assertSame('TUEZSdKsoDHQMeZwihtdoBiN46zxhGWYdH', $restored['first_address']);
+        $withPassphrase = $this->runLocalExample('18-hierarchical-wallet', ['TRON_PASSPHRASE' => ' ']);
+        foreach ([$restored, $withPassphrase] as $wallet) {
+            foreach (['mnemonic', 'entropy', 'first_private_key', 'first_xprv', 'account_xpub'] as $field) {
+                self::assertArrayNotHasKey($field, $wallet);
+            }
+        }
+
+        $signature = $this->runLocalExample('19-message-signature', ['TRON_PRIVATE_KEY' => str_repeat('0', 63) . '1']);
+        self::assertArrayNotHasKey('private_key', $signature);
+        self::assertSame('TMVQGm1qAQYVdetCeGRRkTWYYrLXuHK2HC', $signature['recovered_address']);
+        self::assertTrue($signature['verified']);
+    }
+
+    /**
+     * Executes local examples without inheriting the caller's wallet configuration.
      *
+     * @param array<string, string> $environment Synthetic inputs for this run.
      * @return array<mixed> Decoded JSON output of one example.
      */
-    private function runLocalExample(string $name): array
+    private function runLocalExample(string $name, array $environment = []): array
     {
         $process = proc_open(
             [PHP_BINARY, dirname(__DIR__, 2) . '/examples/' . $name . '.php'],
             [1 => ['pipe', 'w'], 2 => STDERR],
             $pipes,
             null,
-            ['TRON_MESSAGE' => "  example\n"],
+            $environment + ['TRON_MESSAGE' => "  example\n"],
         );
         if (!is_resource($process)) {
             self::fail('Could not start the local example.');
