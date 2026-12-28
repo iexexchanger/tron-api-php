@@ -42,7 +42,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(LogFilter::class)]
 final class JsonRpcClientTest extends TestCase
 {
-    private const ACCOUNT = 'TMVQGm1qAQYVdetCeGRRkTWYYrLXuHK2HC';
+    private const string ACCOUNT = 'TMVQGm1qAQYVdetCeGRRkTWYYrLXuHK2HC';
 
     /**
      * Preserves integers beyond JavaScript precision and increments request IDs.

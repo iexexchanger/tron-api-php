@@ -22,12 +22,12 @@ use IEXBase\TronAPI\Exception\ContractException;
 final readonly class AbiType
 {
     /** Maximum values accepted in one array or tuple descriptor. */
-    public const MAX_ARRAY_ELEMENTS = 100_000;
+    public const int MAX_ARRAY_ELEMENTS = 100_000;
 
     /** Maximum encoded ABI payload accepted for one operation. */
-    public const MAX_ENCODED_BYTES = 16_777_216;
+    public const int MAX_ENCODED_BYTES = 16_777_216;
 
-    private const MAX_NESTING_DEPTH = 32;
+    private const int MAX_NESTING_DEPTH = 32;
 
     /** @var list<self> */
     private array $components;

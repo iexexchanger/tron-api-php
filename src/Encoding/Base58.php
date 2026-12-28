@@ -21,7 +21,7 @@ use IEXBase\TronAPI\Exception\ValidationException;
  */
 final class Base58
 {
-    private const ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+    private const string ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 
     /**
      * Encodes binary data while preserving each leading zero byte as `1`.

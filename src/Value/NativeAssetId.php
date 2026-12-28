@@ -24,7 +24,7 @@ use JsonSerializable;
  */
 final readonly class NativeAssetId implements JsonSerializable
 {
-    public const TRX = '_';
+    public const string TRX = '_';
 
     /**
      * Stores one already validated protocol-level asset identifier.

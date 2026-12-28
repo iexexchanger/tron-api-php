@@ -65,8 +65,8 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(BroadcastResult::class)]
 final class CoreWorkflowTest extends TestCase
 {
-    private const OWNER_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
-    private const RECIPIENT = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
+    private const string OWNER_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
+    private const string RECIPIENT = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
 
     /**
      * Builds a transfer through the node and checks every security-managed request field.

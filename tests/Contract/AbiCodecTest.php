@@ -45,8 +45,8 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(EventLog::class)]
 final class AbiCodecTest extends TestCase
 {
-    private const OWNER = 'TMVQGm1qAQYVdetCeGRRkTWYYrLXuHK2HC';
-    private const RECIPIENT = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
+    private const string OWNER = 'TMVQGm1qAQYVdetCeGRRkTWYYrLXuHK2HC';
+    private const string RECIPIENT = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
 
     /**
      * Produces the established ERC/TRC balanceOf selector.

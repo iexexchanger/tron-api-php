@@ -15,8 +15,8 @@ declare(strict_types=1);
 namespace IEXBase\TronAPI\Value;
 
 use IEXBase\TronAPI\Crypto\Secp256k1;
-use IEXBase\TronAPI\Exception\ValidationException;
 use IEXBase\TronAPI\Encoding\Hex;
+use IEXBase\TronAPI\Exception\ValidationException;
 use JsonSerializable;
 
 /**

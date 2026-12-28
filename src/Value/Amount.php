@@ -26,7 +26,7 @@ use JsonSerializable;
  */
 final readonly class Amount implements JsonSerializable
 {
-    public const TRX_DECIMALS = 6;
+    public const int TRX_DECIMALS = 6;
 
     /** @var numeric-string */
     private string $atomicValue;

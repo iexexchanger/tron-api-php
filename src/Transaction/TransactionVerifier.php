@@ -16,8 +16,8 @@ namespace IEXBase\TronAPI\Transaction;
 
 use IEXBase\TronAPI\Api\DataDecoder;
 use IEXBase\TronAPI\Contract\Abi;
-use IEXBase\TronAPI\Exception\TransactionException;
 use IEXBase\TronAPI\Encoding\Hex;
+use IEXBase\TronAPI\Exception\TransactionException;
 use IEXBase\TronAPI\Value\Address;
 use IEXBase\TronAPI\Value\ByteString;
 

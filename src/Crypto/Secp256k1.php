@@ -19,8 +19,8 @@ use Elliptic\Curve\ShortCurve\Point;
 use Elliptic\EC;
 use Elliptic\EC\KeyPair;
 use Elliptic\EC\Signature as EllipticSignature;
-use IEXBase\TronAPI\Exception\CryptoException;
 use IEXBase\TronAPI\Encoding\Hex;
+use IEXBase\TronAPI\Exception\CryptoException;
 use IEXBase\TronAPI\Value\Address;
 use IEXBase\TronAPI\Value\Signature;
 use kornrunner\Keccak;
@@ -31,7 +31,7 @@ use Throwable;
  */
 final class Secp256k1
 {
-    private const CURVE_ORDER = 'fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141';
+    private const string CURVE_ORDER = 'fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141';
 
     /**
      * Generates a uniformly random private key in the valid secp256k1 range.

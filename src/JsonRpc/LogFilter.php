@@ -22,9 +22,9 @@ use IEXBase\TronAPI\Value\Address;
  */
 final readonly class LogFilter
 {
-    private const MAX_ADDRESSES = 1_000;
-    private const MAX_TOPIC_ALTERNATIVES = 1_000;
-    private const MAX_TOPIC_POSITIONS = 4;
+    private const int MAX_ADDRESSES = 1_000;
+    private const int MAX_TOPIC_ALTERNATIVES = 1_000;
+    private const int MAX_TOPIC_POSITIONS = 4;
 
     /** @var list<Address> */
     private array $addresses;

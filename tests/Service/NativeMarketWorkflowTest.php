@@ -47,8 +47,8 @@ use RuntimeException;
 #[CoversClass(MarketOrder::class)]
 final class NativeMarketWorkflowTest extends TestCase
 {
-    private const OWNER_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
-    private const ORDER_ID = 'abababababababababababababababababababababababababababababababab';
+    private const string OWNER_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
+    private const string ORDER_ID = 'abababababababababababababababababababababababababababababababab';
 
     /**
      * Reads exchange lists, individual pools, and bounded native pages.

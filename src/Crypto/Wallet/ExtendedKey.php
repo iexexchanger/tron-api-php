@@ -32,12 +32,12 @@ use Throwable;
  */
 final readonly class ExtendedKey
 {
-    private const MASTER_HMAC_KEY = 'Bitcoin seed';
-    private const PRIVATE_VERSION = "\x04\x88\xad\xe4";
-    private const PUBLIC_VERSION = "\x04\x88\xb2\x1e";
-    private const PAYLOAD_BYTES = 78;
-    private const MASTER_SEED_MIN_BYTES = 16;
-    private const MASTER_SEED_MAX_BYTES = 64;
+    private const string MASTER_HMAC_KEY = 'Bitcoin seed';
+    private const string PRIVATE_VERSION = "\x04\x88\xad\xe4";
+    private const string PUBLIC_VERSION = "\x04\x88\xb2\x1e";
+    private const int PAYLOAD_BYTES = 78;
+    private const int MASTER_SEED_MIN_BYTES = 16;
+    private const int MASTER_SEED_MAX_BYTES = 64;
 
     /**
      * Stores validated BIP-32 metadata and one compressed secp256k1 key.
@@ -363,7 +363,7 @@ final readonly class ExtendedKey
     private function encode(string $version, string $keyData): string
     {
         $payload = $version
-            . chr($this->depth)
+            . pack('C', $this->depth)
             . $this->parentFingerprint
             . self::encodeChildNumber($this->childNumber)
             . $this->chainCode

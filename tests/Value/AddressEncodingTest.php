@@ -31,8 +31,8 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(Hex::class)]
 final class AddressEncodingTest extends TestCase
 {
-    private const HEX_ADDRESS = '41928c9af0651632157ef27a2cf17ca72c575a4d21';
-    private const BASE58_ADDRESS = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
+    private const string HEX_ADDRESS = '41928c9af0651632157ef27a2cf17ca72c575a4d21';
+    private const string BASE58_ADDRESS = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
 
     /**
      * Confirms all supported address representations round-trip exactly.

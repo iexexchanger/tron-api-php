@@ -43,8 +43,8 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(IndexerPage::class)]
 final class TronGridProviderTest extends TestCase
 {
-    private const ACCOUNT = 'TMVQGm1qAQYVdetCeGRRkTWYYrLXuHK2HC';
-    private const CONTRACT = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
+    private const string ACCOUNT = 'TMVQGm1qAQYVdetCeGRRkTWYYrLXuHK2HC';
+    private const string CONTRACT = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
 
     /**
      * Converts all neutral transaction filters into one TronGrid query.

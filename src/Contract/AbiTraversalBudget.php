@@ -24,7 +24,7 @@ use IEXBase\TronAPI\Exception\ContractException;
  */
 final class AbiTraversalBudget
 {
-    private const DEFAULT_VALUE_LIMIT = 200_000;
+    private const int DEFAULT_VALUE_LIMIT = 200_000;
 
     /**
      * Creates an operation budget with a production-safe default limit.

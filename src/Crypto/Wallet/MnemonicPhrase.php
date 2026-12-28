@@ -29,7 +29,7 @@ use Throwable;
 final readonly class MnemonicPhrase
 {
     /** @var array<int, int> */
-    private const ENTROPY_BITS_BY_WORD_COUNT = [
+    private const array ENTROPY_BITS_BY_WORD_COUNT = [
         12 => 128,
         15 => 160,
         18 => 192,

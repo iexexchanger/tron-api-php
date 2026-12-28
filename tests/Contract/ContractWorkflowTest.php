@@ -57,8 +57,8 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(Trc20Contract::class)]
 final class ContractWorkflowTest extends TestCase
 {
-    private const OWNER_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
-    private const CONTRACT = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
+    private const string OWNER_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
+    private const string CONTRACT = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
 
     /**
      * Sends a confirmed constant call and decodes its arbitrary-precision result.

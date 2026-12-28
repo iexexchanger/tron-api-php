@@ -28,7 +28,7 @@ use kornrunner\Keccak;
  */
 final class MessageSigner
 {
-    private const PREFIX = "\x19TRON Signed Message:\n";
+    private const string PREFIX = "\x19TRON Signed Message:\n";
 
     /**
      * Computes the 32-byte Message Signature V2 digest as hexadecimal text.

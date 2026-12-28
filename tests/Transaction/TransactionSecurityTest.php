@@ -50,9 +50,9 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(PermissionSet::class)]
 final class TransactionSecurityTest extends TestCase
 {
-    private const OWNER_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
-    private const SECOND_KEY = '0000000000000000000000000000000000000000000000000000000000000002';
-    private const RECIPIENT = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
+    private const string OWNER_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
+    private const string SECOND_KEY = '0000000000000000000000000000000000000000000000000000000000000002';
+    private const string RECIPIENT = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
 
     /**
      * Accepts a node transaction only when every approved field matches.

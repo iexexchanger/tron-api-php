@@ -29,7 +29,7 @@ use IEXBase\TronAPI\Value\ByteString;
  */
 final class JsonRpcClient
 {
-    private const LATEST_BLOCK = 'latest';
+    private const string LATEST_BLOCK = 'latest';
 
     private int $nextRequestId = 1;
 

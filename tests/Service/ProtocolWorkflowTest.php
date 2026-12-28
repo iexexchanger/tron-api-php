@@ -51,8 +51,8 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(WitnessVote::class)]
 final class ProtocolWorkflowTest extends TestCase
 {
-    private const OWNER_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
-    private const RECIPIENT = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
+    private const string OWNER_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
+    private const string RECIPIENT = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
 
     /**
      * Parses token-specific precision and uses it for a verified TRC-10 transfer.

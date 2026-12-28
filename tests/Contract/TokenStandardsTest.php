@@ -54,9 +54,9 @@ use RuntimeException;
 #[CoversClass(ContractValue::class)]
 final class TokenStandardsTest extends TestCase
 {
-    private const OWNER_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
-    private const CONTRACT = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
-    private const RECIPIENT = 'TMVQGm1qAQYVdetCeGRRkTWYYrLXuHK2HC';
+    private const string OWNER_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
+    private const string CONTRACT = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
+    private const string RECIPIENT = 'TMVQGm1qAQYVdetCeGRRkTWYYrLXuHK2HC';
 
     /**
      * Reads all TRC-20 metadata and account amount families exactly.

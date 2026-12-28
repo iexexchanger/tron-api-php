@@ -21,7 +21,7 @@ use IEXBase\TronAPI\Exception\ValidationException;
  */
 final class Base58Check
 {
-    private const CHECKSUM_BYTES = 4;
+    private const int CHECKSUM_BYTES = 4;
 
     /**
      * Appends the checksum to a payload and returns Base58 text.

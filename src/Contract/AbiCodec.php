@@ -31,7 +31,7 @@ use Throwable;
  */
 final class AbiCodec
 {
-    private const WORD_BYTES = 32;
+    private const int WORD_BYTES = 32;
     private const WORD_HEX_LENGTH = 64;
 
     /**

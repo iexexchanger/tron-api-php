@@ -23,7 +23,7 @@ use JsonSerializable;
  */
 final readonly class Memo implements JsonSerializable
 {
-    private const MAX_BYTES = 500_000;
+    private const int MAX_BYTES = 500_000;
 
     /**
      * Stores valid UTF-8 text below the current transaction-size safety ceiling.

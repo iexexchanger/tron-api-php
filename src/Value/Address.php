@@ -14,9 +14,9 @@ declare(strict_types=1);
 
 namespace IEXBase\TronAPI\Value;
 
-use IEXBase\TronAPI\Exception\ValidationException;
 use IEXBase\TronAPI\Encoding\Base58Check;
 use IEXBase\TronAPI\Encoding\Hex;
+use IEXBase\TronAPI\Exception\ValidationException;
 use JsonSerializable;
 
 /**
@@ -28,10 +28,10 @@ use JsonSerializable;
  */
 final readonly class Address implements JsonSerializable
 {
-    public const PREFIX_BYTE = "\x41";
-    public const PREFIX_HEX = '41';
-    public const PAYLOAD_BYTES = 21;
-    public const EVM_BYTES = 20;
+    public const string PREFIX_BYTE = "\x41";
+    public const string PREFIX_HEX = '41';
+    public const int PAYLOAD_BYTES = 21;
+    public const int EVM_BYTES = 20;
 
     /**
      * Stores an already validated 21-byte TRON address payload.

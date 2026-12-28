@@ -23,8 +23,8 @@ use kornrunner\Keccak;
  */
 final readonly class AbiEntry implements JsonSerializable
 {
-    private const TYPES = ['constructor', 'error', 'event', 'fallback', 'function', 'receive'];
-    private const MUTABILITIES = ['nonpayable', 'payable', 'pure', 'view'];
+    private const array TYPES = ['constructor', 'error', 'event', 'fallback', 'function', 'receive'];
+    private const array MUTABILITIES = ['nonpayable', 'payable', 'pure', 'view'];
 
     /** @var list<AbiParameter> */
     private array $inputs;

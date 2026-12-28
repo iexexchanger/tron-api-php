@@ -31,8 +31,8 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(Signature::class)]
 final class CryptoTest extends TestCase
 {
-    private const PRIVATE_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
-    private const ADDRESS = 'TMVQGm1qAQYVdetCeGRRkTWYYrLXuHK2HC';
+    private const string PRIVATE_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
+    private const string ADDRESS = 'TMVQGm1qAQYVdetCeGRRkTWYYrLXuHK2HC';
 
     /**
      * Derives the known secp256k1 scalar-one public identity.

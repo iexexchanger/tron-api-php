@@ -22,8 +22,8 @@ use Stringable;
  */
 final readonly class DerivationPath implements Stringable
 {
-    public const HARDENED_OFFSET = 2_147_483_648;
-    public const MAX_INDEX = 2_147_483_647;
+    public const int HARDENED_OFFSET = 2_147_483_648;
+    public const int MAX_INDEX = 2_147_483_647;
 
     /**
      * Stores already validated encoded child numbers.

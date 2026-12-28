@@ -40,7 +40,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(SignatureWeight::class)]
 final class ProtocolModelTest extends TestCase
 {
-    private const OWNER_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
+    private const string OWNER_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
 
     /**
      * Parses native exchange and market records without numeric precision loss.

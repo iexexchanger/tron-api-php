@@ -28,8 +28,8 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(Signature::class)]
 final class MessageSignerTest extends TestCase
 {
-    private const PRIVATE_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
-    private const ADDRESS = 'TMVQGm1qAQYVdetCeGRRkTWYYrLXuHK2HC';
+    private const string PRIVATE_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
+    private const string ADDRESS = 'TMVQGm1qAQYVdetCeGRRkTWYYrLXuHK2HC';
 
     /**
      * Matches the published TronWeb string digest and deterministic signature.
