@@ -12,7 +12,7 @@ recovery phrases, provider credentials, signatures, transaction intent, or
 funds.
 
 Use GitHub's private vulnerability reporting feature for
-[`iexbase/tron-api`](https://github.com/iexbase/tron-api/security/advisories/new).
+[`iexexchanger/tron-api-php`](https://github.com/iexexchanger/tron-api-php/security/advisories/new).
 Include:
 
 - the affected version and PHP runtime;

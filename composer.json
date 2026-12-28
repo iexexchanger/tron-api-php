@@ -3,7 +3,7 @@
     "description": "A strictly typed PHP 8.4 SDK for TRON FullNode, SolidityNode, TronGrid, JSON-RPC, transactions, staking, events, and smart contracts.",
     "type": "library",
     "license": "MIT",
-    "homepage": "https://github.com/iexbase/tron-api",
+    "homepage": "https://github.com/iexexchanger/tron-api-php",
     "keywords": [
         "iexbase",
         "tron",
@@ -22,8 +22,8 @@
         }
     ],
     "support": {
-        "issues": "https://github.com/iexbase/tron-api/issues",
-        "source": "https://github.com/iexbase/tron-api"
+        "issues": "https://github.com/iexexchanger/tron-api-php/issues",
+        "source": "https://github.com/iexexchanger/tron-api-php"
     },
     "require": {
         "php": "^8.4",

@@ -8,8 +8,8 @@ declare(strict_types=1);
  * Copyright (c) 2018-2026 iEXBase.
  *
  * @author  Shamsudin Serderov <steein.shamsudin@gmail.com>
- * @license https://github.com/iexbase/tron-api/blob/master/LICENSE MIT License
- * @link    https://github.com/iexbase/tron-api
+ * @license https://github.com/iexexchanger/tron-api-php/blob/6.x/LICENSE MIT License
+ * @link    https://github.com/iexexchanger/tron-api-php
  */
 
 namespace IEXBase\TronAPI\Asset;

@@ -1,7 +1,7 @@
 # TronAPI 6.0
 
 [![Latest Stable Version](https://poser.pugx.org/iexbase/tron-api/version)](https://packagist.org/packages/iexbase/tron-api)
-[![CI](https://github.com/iexbase/tron-api/actions/workflows/ci.yml/badge.svg)](https://github.com/iexbase/tron-api/actions/workflows/ci.yml)
+[![CI](https://github.com/iexexchanger/tron-api-php/actions/workflows/ci.yml/badge.svg)](https://github.com/iexexchanger/tron-api-php/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-brightgreen.svg)](LICENSE)
 [![PHP](https://img.shields.io/badge/PHP-8.4-777BB4.svg)](https://www.php.net/releases/8.4/)
 
