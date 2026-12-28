@@ -27,6 +27,7 @@ use IEXBase\TronAPI\Http\HttpRequest;
 use IEXBase\TronAPI\Http\HttpResponse;
 use IEXBase\TronAPI\Http\TransportInterface;
 use JsonException;
+use stdClass;
 
 /**
  * Routes API requests to the correct node role and applies safe error handling.
@@ -77,6 +78,24 @@ final readonly class ApiClient
                 }
             }
         }
+    }
+
+    /**
+     * Keeps JSON objects distinct from lists until the RPC codec has checked the result shape.
+     * The endpoint is single-attempt because reading a stateful filter can consume its changes.
+     *
+     * @internal
+     * @param array{jsonrpc: '2.0', id: int, method: string, params: list<mixed>} $payload
+     */
+    public function requestJsonRpc(array $payload): stdClass
+    {
+        $response = $this->sendHttp(Endpoint::JsonRpc->request($payload));
+        $decoded = self::decodeJson($response, associative: false);
+        if (!$decoded instanceof stdClass) {
+            throw new ResponseDecodingException('The JSON-RPC response must be an object.');
+        }
+
+        return $decoded;
     }
 
     /**

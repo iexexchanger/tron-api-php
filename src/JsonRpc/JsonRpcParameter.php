@@ -16,12 +16,24 @@ namespace IEXBase\TronAPI\JsonRpc;
 
 use IEXBase\TronAPI\Encoding\Hex;
 use IEXBase\TronAPI\Exception\ValidationException;
+use stdClass;
 
 /**
  * Encodes shared JSON-RPC block references and fixed-width hashes consistently.
  */
 final class JsonRpcParameter
 {
+    /**
+     * Keeps empty named arguments as JSON objects without changing nested topic lists.
+     *
+     * @param array<string, mixed> $fields Named parameters of one call or filter.
+     * @return array<string, mixed>|stdClass
+     */
+    public static function object(array $fields): array|stdClass
+    {
+        return $fields === [] ? new stdClass() : $fields;
+    }
+
     /**
      * Converts a symbolic block tag or exact quantity to its wire scalar.
      */

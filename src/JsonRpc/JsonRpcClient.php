@@ -15,9 +15,7 @@ declare(strict_types=1);
 namespace IEXBase\TronAPI\JsonRpc;
 
 use IEXBase\TronAPI\Api\ApiClient;
-use IEXBase\TronAPI\Api\Endpoint;
 use IEXBase\TronAPI\Encoding\Hex;
-use IEXBase\TronAPI\Exception\JsonRpcException;
 use IEXBase\TronAPI\Exception\ResponseDecodingException;
 use IEXBase\TronAPI\Exception\ValidationException;
 use IEXBase\TronAPI\Value\Address;
@@ -47,6 +45,16 @@ final class JsonRpcClient
      */
     public function request(string $method, array $parameters = []): mixed
     {
+        return JsonRpcResult::normalize($this->requestValue($method, $parameters));
+    }
+
+    /**
+     * Correlates each call with its own ID and retains the JSON types for typed decoders.
+     *
+     * @param array<mixed> $parameters Positional arguments supplied by the caller.
+     */
+    private function requestValue(string $method, array $parameters = []): mixed
+    {
         if ($method === ''
             || preg_match('//u', $method) !== 1
             || preg_match('/[\x00-\x20\x7F]/', $method) === 1
@@ -60,37 +68,13 @@ final class JsonRpcClient
         }
 
         $requestId = $this->nextRequestId++;
-        $response = $this->client->request(Endpoint::JsonRpc->request([
+        $response = $this->client->requestJsonRpc([
             'jsonrpc' => '2.0',
             'id' => $requestId,
             'method' => $method,
             'params' => $parameters,
-        ]));
-        if ($response->value('jsonrpc') !== '2.0' || $response->value('id') !== $requestId) {
-            throw new ResponseDecodingException('The JSON-RPC response version or request ID does not match.');
-        }
-        $data = $response->data();
-        $hasResult = array_key_exists('result', $data);
-        $hasError = array_key_exists('error', $data);
-        if ($hasResult === $hasError) {
-            throw new ResponseDecodingException('A JSON-RPC response must contain exactly one result or error field.');
-        }
-        if ($hasError) {
-            $error = $data['error'];
-            if (!is_array($error)
-                || !is_int($error['code'] ?? null)
-                || !is_string($error['message'] ?? null)
-            ) {
-                throw new ResponseDecodingException('The JSON-RPC response contains a malformed error object.');
-            }
-
-            throw new JsonRpcException(
-                $error['code'],
-                $error['message'],
-                $error['data'] ?? null,
-            );
-        }
-        return $data['result'];
+        ]);
+        return JsonRpcResult::unwrap($response, $requestId);
     }
 
     /**
@@ -100,7 +84,7 @@ final class JsonRpcClient
      */
     public function accounts(): array
     {
-        $result = $this->request('eth_accounts');
+        $result = $this->requestValue('eth_accounts');
         if (!is_array($result) || !array_is_list($result)) {
             throw new ResponseDecodingException('JSON-RPC method `eth_accounts` did not return a list.');
         }
@@ -122,8 +106,7 @@ final class JsonRpcClient
     public function balance(
         Address $address,
         BlockTag|Quantity $block = BlockTag::Latest,
-    ): Amount
-    {
+    ): Amount {
         return Amount::fromAtomic($this->quantityResult('eth_getBalance', [
             $address->toEvmHex(),
             self::latestStateBlock($block, 'eth_getBalance'),
@@ -140,34 +123,42 @@ final class JsonRpcClient
 
     /**
      * Returns a block by 32-byte hash with hashes or complete transactions.
+     *
+     * @return array<string, mixed>|null
      */
-    public function blockByHash(string $hash, bool $completeTransactions = false): mixed
+    public function blockByHash(string $hash, bool $completeTransactions = false): ?array
     {
-        return $this->request('eth_getBlockByHash', [JsonRpcParameter::hash32($hash), $completeTransactions]);
+        return $this->nullableObjectResult('eth_getBlockByHash', [JsonRpcParameter::hash32($hash), $completeTransactions]);
     }
 
     /**
      * Returns a block by tag/number with hashes or complete transactions.
+     *
+     * @return array<string, mixed>|null
      */
-    public function blockByNumber(BlockTag|Quantity $block, bool $completeTransactions = false): mixed
+    public function blockByNumber(BlockTag|Quantity $block, bool $completeTransactions = false): ?array
     {
-        return $this->request('eth_getBlockByNumber', [JsonRpcParameter::block($block), $completeTransactions]);
+        return $this->nullableObjectResult('eth_getBlockByNumber', [JsonRpcParameter::block($block), $completeTransactions]);
     }
 
     /**
      * Returns every receipt in one block reference.
+     *
+     * @return list<array<string, mixed>>|null Null for genesis or an unavailable block.
      */
-    public function blockReceipts(BlockTag|Quantity $block): mixed
+    public function blockReceipts(BlockTag|Quantity $block): ?array
     {
-        return $this->request('eth_getBlockReceipts', [JsonRpcParameter::block($block)]);
+        return $this->receiptsResult(JsonRpcParameter::block($block));
     }
 
     /**
      * Returns every receipt in a block selected by its 32-byte hash.
+     *
+     * @return list<array<string, mixed>>|null Null for genesis or an unavailable block.
      */
-    public function blockReceiptsByHash(string $hash): mixed
+    public function blockReceiptsByHash(string $hash): ?array
     {
-        return $this->request('eth_getBlockReceipts', [JsonRpcParameter::hash32($hash)]);
+        return $this->receiptsResult(JsonRpcParameter::hash32($hash));
     }
 
     /**
@@ -188,42 +179,52 @@ final class JsonRpcClient
 
     /**
      * Returns the current TRON work/block hash tuple.
+     *
+     * @return array{string, ?string, ?string}
      */
-    public function work(): mixed
+    public function work(): array
     {
-        return $this->request('eth_getWork');
+        return JsonRpcResult::work($this->requestValue('eth_getWork'));
     }
 
     /**
      * Returns a transaction by hash, or null when unavailable.
+     *
+     * @return array<string, mixed>|null
      */
-    public function transactionByHash(string $hash): mixed
+    public function transactionByHash(string $hash): ?array
     {
-        return $this->request('eth_getTransactionByHash', [JsonRpcParameter::hash32($hash)]);
+        return $this->nullableObjectResult('eth_getTransactionByHash', [JsonRpcParameter::hash32($hash)]);
     }
 
     /**
      * Returns a transaction at an index within a hash-selected block.
+     *
+     * @return array<string, mixed>|null
      */
-    public function transactionByBlockHashAndIndex(string $hash, Quantity $index): mixed
+    public function transactionByBlockHashAndIndex(string $hash, Quantity $index): ?array
     {
-        return $this->request('eth_getTransactionByBlockHashAndIndex', [JsonRpcParameter::hash32($hash), $index->hex()]);
+        return $this->nullableObjectResult('eth_getTransactionByBlockHashAndIndex', [JsonRpcParameter::hash32($hash), $index->hex()]);
     }
 
     /**
      * Returns a transaction at an index within a tag/number-selected block.
+     *
+     * @return array<string, mixed>|null
      */
-    public function transactionByBlockNumberAndIndex(BlockTag|Quantity $block, Quantity $index): mixed
+    public function transactionByBlockNumberAndIndex(BlockTag|Quantity $block, Quantity $index): ?array
     {
-        return $this->request('eth_getTransactionByBlockNumberAndIndex', [JsonRpcParameter::block($block), $index->hex()]);
+        return $this->nullableObjectResult('eth_getTransactionByBlockNumberAndIndex', [JsonRpcParameter::block($block), $index->hex()]);
     }
 
     /**
      * Returns an Ethereum-compatible transaction receipt by hash.
+     *
+     * @return array<string, mixed>|null
      */
-    public function transactionReceipt(string $hash): mixed
+    public function transactionReceipt(string $hash): ?array
     {
-        return $this->request('eth_getTransactionReceipt', [JsonRpcParameter::hash32($hash)]);
+        return $this->nullableObjectResult('eth_getTransactionReceipt', [JsonRpcParameter::hash32($hash)]);
     }
 
     /**
@@ -234,22 +235,24 @@ final class JsonRpcClient
     public function call(
         array $call,
         BlockTag|Quantity|CallBlockReference $block = BlockTag::Latest,
-    ): ByteString
-    {
-        return ByteString::fromHex($this->stringResult('eth_call', [
-            $call,
+    ): ByteString {
+        return $this->bytesResult('eth_call', [
+            JsonRpcParameter::object($call),
             self::callBlock($block),
-        ]));
+        ]);
     }
 
     /**
      * Builds a native TRON transaction from the documented JSON-RPC call object.
      *
      * @param array<string, mixed> $transaction BuildTransaction fields.
+     * @return array<string, mixed>
      */
-    public function buildTransaction(array $transaction): mixed
+    public function buildTransaction(array $transaction): array
     {
-        return $this->request('buildTransaction', [$transaction]);
+        $result = $this->requestValue('buildTransaction', [JsonRpcParameter::object($transaction)]);
+
+        return JsonRpcResult::object($result, 'buildTransaction');
     }
 
     /**
@@ -258,12 +261,11 @@ final class JsonRpcClient
     public function code(
         Address $address,
         BlockTag|Quantity $block = BlockTag::Latest,
-    ): ByteString
-    {
-        return ByteString::fromHex($this->stringResult('eth_getCode', [
+    ): ByteString {
+        return $this->bytesResult('eth_getCode', [
             $address->toEvmHex(),
             self::latestStateBlock($block, 'eth_getCode'),
-        ]));
+        ]);
     }
 
     /**
@@ -274,11 +276,11 @@ final class JsonRpcClient
         Quantity $position,
         BlockTag|Quantity $block = BlockTag::Latest,
     ): ByteString {
-        return ByteString::fromHex($this->stringResult('eth_getStorageAt', [
+        return $this->bytesResult('eth_getStorageAt', [
             $address->toEvmHex(),
             $position->hex(),
             self::latestStateBlock($block, 'eth_getStorageAt'),
-        ]));
+        ]);
     }
 
     /**
@@ -288,7 +290,7 @@ final class JsonRpcClient
      */
     public function estimateEnergy(array $call): Quantity
     {
-        return $this->quantityResult('eth_estimateGas', [$call]);
+        return $this->quantityResult('eth_estimateGas', [JsonRpcParameter::object($call)]);
     }
 
     /**
@@ -306,7 +308,7 @@ final class JsonRpcClient
     {
         $filter->assertStatefulCompatibility();
 
-        return $this->quantityResult('eth_newFilter', [$filter->toArray()]);
+        return $this->quantityResult('eth_newFilter', [JsonRpcParameter::object($filter->toArray())]);
     }
 
     /**
@@ -319,26 +321,34 @@ final class JsonRpcClient
 
     /**
      * Returns changes since the last poll of a stateful filter.
+     *
+     * @return list<string>|list<array<string, mixed>>
      */
-    public function filterChanges(Quantity $filterId): mixed
+    public function filterChanges(Quantity $filterId): array
     {
-        return $this->request('eth_getFilterChanges', [$filterId->hex()]);
+        return JsonRpcResult::filterChanges($this->requestValue('eth_getFilterChanges', [$filterId->hex()]));
     }
 
     /**
      * Returns every log currently matching a stateful filter.
+     *
+     * @return list<array<string, mixed>>
      */
-    public function filterLogs(Quantity $filterId): mixed
+    public function filterLogs(Quantity $filterId): array
     {
-        return $this->request('eth_getFilterLogs', [$filterId->hex()]);
+        return JsonRpcResult::objectList($this->requestValue('eth_getFilterLogs', [$filterId->hex()]), 'eth_getFilterLogs');
     }
 
     /**
      * Executes a stateless strict log search.
+     *
+     * @return list<array<string, mixed>>
      */
-    public function logs(LogFilter $filter): mixed
+    public function logs(LogFilter $filter): array
     {
-        return $this->request('eth_getLogs', [$filter->toArray()]);
+        $result = $this->requestValue('eth_getLogs', [JsonRpcParameter::object($filter->toArray())]);
+
+        return JsonRpcResult::objectList($result, 'eth_getLogs');
     }
 
     /**
@@ -375,10 +385,14 @@ final class JsonRpcClient
 
     /**
      * Returns false when synchronized or the node's sync progress object.
+     *
+     * @return array<string, mixed>|false
      */
-    public function syncing(): mixed
+    public function syncing(): array|false
     {
-        return $this->request('eth_syncing');
+        $result = $this->requestValue('eth_syncing');
+
+        return $result === false ? false : JsonRpcResult::object($result, 'eth_syncing');
     }
 
     /**
@@ -418,7 +432,51 @@ final class JsonRpcClient
      */
     public function sha3(ByteString $data): ByteString
     {
-        return ByteString::fromHex($this->stringResult('web3_sha3', [$data->toHex()]));
+        return $this->bytesResult('web3_sha3', [$data->toHex()]);
+    }
+
+    /**
+     * Decodes the same receipt response for a block hash, tag or height.
+     *
+     * @return list<array<string, mixed>>|null
+     */
+    private function receiptsResult(string $block): ?array
+    {
+        $result = $this->requestValue('eth_getBlockReceipts', [$block]);
+
+        return $result === null ? null : JsonRpcResult::objectList($result, 'eth_getBlockReceipts');
+    }
+
+    /**
+     * Preserves unknown provider fields and null lookups while rejecting scalar responses.
+     *
+     * @param list<mixed> $parameters Positional JSON-RPC arguments.
+     * @return array<string, mixed>|null
+     */
+    private function nullableObjectResult(string $method, array $parameters): ?array
+    {
+        $result = $this->requestValue($method, $parameters);
+
+        return $result === null ? null : JsonRpcResult::object($result, $method);
+    }
+
+    /**
+     * Converts malformed remote data to a decoding error without hiding request errors.
+     *
+     * @param list<mixed> $parameters Positional JSON-RPC arguments.
+     */
+    private function bytesResult(string $method, array $parameters): ByteString
+    {
+        $hex = $this->stringResult($method, $parameters);
+        try {
+            return ByteString::fromHex($hex);
+        } catch (ValidationException $exception) {
+            throw new ResponseDecodingException(
+                sprintf('JSON-RPC method %s returned invalid byte data.', $method),
+                0,
+                $exception,
+            );
+        }
     }
 
     /**
@@ -428,7 +486,16 @@ final class JsonRpcClient
      */
     private function quantityResult(string $method, array $parameters = []): Quantity
     {
-        return Quantity::fromHex($this->stringResult($method, $parameters));
+        $value = $this->stringResult($method, $parameters);
+        try {
+            return Quantity::fromHex($value);
+        } catch (ValidationException $exception) {
+            throw new ResponseDecodingException(
+                sprintf('JSON-RPC method %s returned an invalid quantity.', $method),
+                0,
+                $exception,
+            );
+        }
     }
 
     /**
@@ -438,7 +505,7 @@ final class JsonRpcClient
      */
     private function stringResult(string $method, array $parameters = []): string
     {
-        $result = $this->request($method, $parameters);
+        $result = $this->requestValue($method, $parameters);
         if (!is_string($result)) {
             throw new ResponseDecodingException(sprintf('JSON-RPC method `%s` did not return a string.', $method));
         }
@@ -453,7 +520,7 @@ final class JsonRpcClient
      */
     private function booleanResult(string $method, array $parameters = []): bool
     {
-        $result = $this->request($method, $parameters);
+        $result = $this->requestValue($method, $parameters);
         if (!is_bool($result)) {
             throw new ResponseDecodingException(sprintf('JSON-RPC method `%s` did not return boolean.', $method));
         }
