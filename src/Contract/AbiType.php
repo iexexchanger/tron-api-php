@@ -297,7 +297,7 @@ final readonly class AbiType
     /**
      * Returns a required size from a validated elementary descriptor.
      */
-    private function requiredSize(): int
+    public function requiredSize(): int
     {
         if ($this->size === null) {
             throw new ContractException(sprintf('ABI type `%s` is missing its size.', $this->kind));

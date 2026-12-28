@@ -14,7 +14,6 @@ declare(strict_types=1);
 
 namespace IEXBase\TronAPI\Contract;
 
-use GMP;
 use IEXBase\TronAPI\Encoding\Hex;
 use IEXBase\TronAPI\Exception\ContractException;
 use IEXBase\TronAPI\Value\Address;
@@ -32,7 +31,7 @@ use Throwable;
 final class AbiCodec
 {
     private const int WORD_BYTES = 32;
-    private const WORD_HEX_LENGTH = 64;
+    private const int WORD_HEX_LENGTH = self::WORD_BYTES * 2;
 
     /**
      * Encodes ordered or parameter-name-indexed arguments without a selector.
@@ -326,7 +325,7 @@ final class AbiCodec
         foreach ($types as $position => $type) {
             if ($type->isDynamic()) {
                 $tailBytes = $this->encodedByteLength($tail);
-                $head .= $this->encodeUnsignedInteger($this->checkedByteSum($headBytes, $tailBytes), 256);
+                $head .= AbiNumberCodec::encodeUnsignedInteger($this->checkedByteSum($headBytes, $tailBytes), 256);
                 $encodedValue = $this->encodeValue($type, $values[$position], $budget);
                 $this->checkedByteSum(
                     $headBytes,
@@ -355,16 +354,7 @@ final class AbiCodec
             'bytes' => $this->encodeDynamicBytes($this->binaryValue($value)),
             'fixed_bytes' => $this->encodeFixedBytes($this->binaryValue($value), $type->size),
             'function' => $this->encodeFixedBytes($this->binaryValue($value), 24),
-            'int' => $this->encodeSignedInteger($value, $this->requiredSize($type)),
-            'uint' => $this->encodeUnsignedInteger($value, $this->requiredSize($type)),
-            'fixed' => $this->encodeSignedInteger(
-                $this->scaledInteger($value, $this->requiredPrecision($type), true),
-                $this->requiredSize($type),
-            ),
-            'ufixed' => $this->encodeUnsignedInteger(
-                $this->scaledInteger($value, $this->requiredPrecision($type), false),
-                $this->requiredSize($type),
-            ),
+            'int', 'uint', 'fixed', 'ufixed' => AbiNumberCodec::encode($type, $value),
             'string' => $this->encodeString($value),
             'array' => $this->encodeArray($type, $value, $budget),
             'tuple' => $this->encodeTuple($type, $value, $budget),
@@ -414,7 +404,7 @@ final class AbiCodec
         $this->checkedByteSum(self::WORD_BYTES, $paddedByteLength);
         $hex = bin2hex($bytes);
 
-        return $this->encodeUnsignedInteger($byteLength, 256)
+        return AbiNumberCodec::encodeUnsignedInteger($byteLength, 256)
             . str_pad($hex, $paddedByteLength * 2, '0');
     }
 
@@ -464,7 +454,7 @@ final class AbiCodec
         $encoded = $this->encodeSequence($types, $value, $budget);
 
         return $type->arrayLength === null
-            ? $this->encodeUnsignedInteger($count, 256) . $encoded
+            ? AbiNumberCodec::encodeUnsignedInteger($count, 256) . $encoded
             : $encoded;
     }
 
@@ -498,99 +488,8 @@ final class AbiCodec
         }
 
         return str_starts_with($value, '0x') || str_starts_with($value, '0X')
-            ? Hex::toBytes($value)
+            ? ByteString::fromHex($value)->bytes()
             : $value;
-    }
-
-    /**
-     * Encodes a non-negative integer after checking its declared bit width.
-     */
-    private function encodeUnsignedInteger(mixed $value, int $bits): string
-    {
-        $number = $this->integer($value, false);
-        if (gmp_cmp($number, gmp_sub(gmp_pow(2, $bits), 1)) > 0) {
-            throw new ContractException(sprintf('The ABI uint%d value is out of range.', $bits));
-        }
-
-        return $this->word($number);
-    }
-
-    /**
-     * Encodes a signed integer with 256-bit sign extension.
-     */
-    private function encodeSignedInteger(mixed $value, int $bits): string
-    {
-        $number = $this->integer($value, true);
-        $limit = gmp_pow(2, $bits - 1);
-        if (gmp_cmp($number, gmp_neg($limit)) < 0 || gmp_cmp($number, gmp_sub($limit, 1)) > 0) {
-            throw new ContractException(sprintf('The ABI int%d value is out of range.', $bits));
-        }
-
-        if (gmp_cmp($number, 0) < 0) {
-            $number = gmp_add(gmp_pow(2, 256), $number);
-        }
-
-        return $this->word($number);
-    }
-
-    /**
-     * Parses a strict base-10 integer without accepting floats or exponents.
-     */
-    private function integer(mixed $value, bool $signed): GMP
-    {
-        if (!is_int($value) && !is_string($value)) {
-            throw new ContractException('An ABI integer argument must be an integer or exact decimal string.');
-        }
-
-        $decimal = (string) $value;
-        $pattern = $signed ? '/^-?(0|[1-9][0-9]*)$/D' : '/^(0|[1-9][0-9]*)$/D';
-        if (preg_match($pattern, $decimal) !== 1) {
-            throw new ContractException('An ABI integer argument must use canonical base-10 notation.');
-        }
-
-        return gmp_init($decimal, 10);
-    }
-
-    /**
-     * Converts an exact fixed-point decimal into its scaled integer value.
-     */
-    private function scaledInteger(mixed $value, int $precision, bool $signed): string
-    {
-        if (!is_int($value) && !is_string($value)) {
-            throw new ContractException('An ABI fixed-point argument must be an integer or exact decimal string.');
-        }
-
-        $decimal = (string) $value;
-        $pattern = $signed
-            ? '/^(-?)([0-9]+)(?:\.([0-9]+))?$/D'
-            : '/^()([0-9]+)(?:\.([0-9]+))?$/D';
-        if (preg_match($pattern, $decimal, $matches) !== 1) {
-            throw new ContractException('An ABI fixed-point argument must use plain decimal notation.');
-        }
-
-        $fraction = $matches[3] ?? '';
-        if (strlen($fraction) > $precision && trim(substr($fraction, $precision), '0') !== '') {
-            throw new ContractException(sprintf('The ABI fixed-point value exceeds %d decimal places.', $precision));
-        }
-
-        $fraction = str_pad(substr($fraction, 0, $precision), $precision, '0');
-        $atomic = ltrim($matches[2] . $fraction, '0');
-        $atomic = $atomic === '' ? '0' : $atomic;
-
-        return $matches[1] === '-' && $atomic !== '0' ? '-' . $atomic : $atomic;
-    }
-
-    /**
-     * Encodes a non-negative GMP value as one 32-byte word.
-     */
-    private function word(GMP $number): string
-    {
-        $hex = gmp_strval($number, 16);
-        if (strlen($hex) > self::WORD_HEX_LENGTH) {
-            throw new ContractException('The ABI integer exceeds one 32-byte word.');
-        }
-
-        return str_pad($hex, self::WORD_HEX_LENGTH, '0', STR_PAD_LEFT);
     }
 
     /**
@@ -604,8 +503,7 @@ final class AbiCodec
         string $data,
         int $sequenceOffset,
         AbiTraversalBudget $budget,
-    ): array
-    {
+    ): array {
         $budget->consume(count($types));
         $headBytes = $this->sequenceHeadByteLength($types);
         $this->readHex($data, $sequenceOffset, $headBytes);
@@ -645,8 +543,7 @@ final class AbiCodec
         string $data,
         int $offset,
         AbiTraversalBudget $budget,
-    ): mixed
-    {
+    ): mixed {
         if (!$type->isDynamic()) {
             return $this->decodeStaticValue($type, $data, $offset, $budget);
         }
@@ -691,8 +588,7 @@ final class AbiCodec
         string $data,
         int $offset,
         AbiTraversalBudget $budget,
-    ): mixed
-    {
+    ): mixed {
         if ($type->kind === 'array' || $type->kind === 'tuple') {
             return $this->decodeComposite($type, $data, $offset, $budget);
         }
@@ -704,16 +600,7 @@ final class AbiCodec
             'bool' => $this->decodeBoolean($word),
             'fixed_bytes' => $this->decodeFixedBytes($word, $type->size),
             'function' => $this->decodeFixedBytes($word, 24),
-            'uint' => $this->decodeUnsignedInteger($word, $this->requiredSize($type)),
-            'int' => $this->decodeSignedInteger($word, $this->requiredSize($type)),
-            'ufixed' => $this->decimalFromScaledInteger(
-                $this->decodeUnsignedInteger($word, $this->requiredSize($type)),
-                $this->requiredPrecision($type),
-            ),
-            'fixed' => $this->decimalFromScaledInteger(
-                $this->decodeSignedInteger($word, $this->requiredSize($type)),
-                $this->requiredPrecision($type),
-            ),
+            'int', 'uint', 'fixed', 'ufixed' => AbiNumberCodec::decode($type, $word),
             default => throw new ContractException(sprintf('ABI decoder has no static implementation for `%s`.', $type->kind)),
         };
     }
@@ -728,8 +615,7 @@ final class AbiCodec
         string $data,
         int $offset,
         AbiTraversalBudget $budget,
-    ): array
-    {
+    ): array {
         if ($type->kind === 'tuple') {
             return $this->decodeSequence($type->components(), $data, $offset, $budget);
         }
@@ -794,52 +680,6 @@ final class AbiCodec
     }
 
     /**
-     * Decodes an unsigned integer and validates unused high bits.
-     */
-    private function decodeUnsignedInteger(string $word, int $bits): string
-    {
-        $number = gmp_init($word, 16);
-        if (gmp_cmp($number, gmp_pow(2, $bits)) >= 0) {
-            throw new ContractException(sprintf('Decoded ABI uint%d has non-zero unused high bits.', $bits));
-        }
-
-        return gmp_strval($number, 10);
-    }
-
-    /**
-     * Decodes a sign-extended two's-complement integer.
-     */
-    private function decodeSignedInteger(string $word, int $bits): string
-    {
-        $number = gmp_init($word, 16);
-        $positiveLimit = gmp_pow(2, $bits - 1);
-        if (gmp_cmp($number, $positiveLimit) < 0) {
-            return gmp_strval($number, 10);
-        }
-
-        $negativeBoundary = gmp_sub(gmp_pow(2, 256), $positiveLimit);
-        if (gmp_cmp($number, $negativeBoundary) < 0) {
-            throw new ContractException(sprintf('Decoded ABI int%d has invalid sign extension.', $bits));
-        }
-
-        return gmp_strval(gmp_sub($number, gmp_pow(2, 256)), 10);
-    }
-
-    /**
-     * Inserts a fixed-point decimal separator into a signed integer string.
-     */
-    private function decimalFromScaledInteger(string $integer, int $precision): string
-    {
-        $negative = str_starts_with($integer, '-');
-        $digits = $negative ? substr($integer, 1) : $integer;
-        $digits = str_pad($digits, $precision + 1, '0', STR_PAD_LEFT);
-        $whole = substr($digits, 0, -$precision);
-        $fraction = substr($digits, -$precision);
-
-        return ($negative ? '-' : '') . $whole . '.' . $fraction;
-    }
-
-    /**
      * Reads one 32-byte word from untrusted ABI data.
      */
     private function readWord(string $data, int $byteOffset): string
@@ -892,30 +732,6 @@ final class AbiCodec
         }
 
         return $data;
-    }
-
-    /**
-     * Returns a required integer bit or fixed-byte size from a descriptor.
-     */
-    private function requiredSize(AbiType $type): int
-    {
-        if ($type->size === null) {
-            throw new ContractException(sprintf('ABI type `%s` is missing its size.', $type->kind));
-        }
-
-        return $type->size;
-    }
-
-    /**
-     * Returns a required fixed-point precision from a descriptor.
-     */
-    private function requiredPrecision(AbiType $type): int
-    {
-        if ($type->precision === null) {
-            throw new ContractException(sprintf('ABI type `%s` is missing its precision.', $type->kind));
-        }
-
-        return $type->precision;
     }
 
     /**

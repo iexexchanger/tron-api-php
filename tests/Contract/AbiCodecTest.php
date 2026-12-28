@@ -17,6 +17,8 @@ namespace IEXBase\TronAPI\Tests\Contract;
 use IEXBase\TronAPI\Contract\Abi;
 use IEXBase\TronAPI\Contract\AbiCodec;
 use IEXBase\TronAPI\Contract\AbiEntry;
+use IEXBase\TronAPI\Contract\AbiHashIndex;
+use IEXBase\TronAPI\Contract\AbiNumberCodec;
 use IEXBase\TronAPI\Contract\AbiParameter;
 use IEXBase\TronAPI\Contract\AbiTraversalBudget;
 use IEXBase\TronAPI\Contract\AbiType;
@@ -36,6 +38,8 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(Abi::class)]
 #[CoversClass(AbiCodec::class)]
 #[CoversClass(AbiEntry::class)]
+#[CoversClass(AbiHashIndex::class)]
+#[CoversClass(AbiNumberCodec::class)]
 #[CoversClass(AbiParameter::class)]
 #[CoversClass(AbiTraversalBudget::class)]
 #[CoversClass(AbiType::class)]
@@ -45,8 +49,87 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(EventLog::class)]
 final class AbiCodecTest extends TestCase
 {
+    /**
+     * Locks the 32-byte ABI layout for signed extrema and scaled exact decimals.
+     */
+    public function testNumericWordsPreserveSignAndFixedPointPrecision(): void
+    {
+        $codec = new AbiCodec();
+        $parameters = [
+            new AbiParameter('minimum', 'int8'),
+            new AbiParameter('maximum', 'uint8'),
+            new AbiParameter('delta', 'fixed16x2'),
+            new AbiParameter('unit', 'ufixed16x3'),
+        ];
+        $expected = str_repeat('f', 62) . '80'
+            . str_repeat('0', 62) . 'ff'
+            . str_repeat('f', 62) . '83'
+            . str_repeat('0', 63) . '1';
+        self::assertSame($expected, $codec->encodeParameters($parameters, [-128, 255, '-1.2500', '0.001']));
+        self::assertSame(['-128', '255', '-1.25', '0.001'], $codec->decodeParameters($parameters, $expected)->all());
+    }
+
+    /**
+     * Rejects out-of-range values and non-zero precision loss before producing bytes.
+     */
+    public function testNumericAbiValuesNeverRoundOrWrap(): void
+    {
+        $codec = new AbiCodec();
+        foreach ([
+            ['int8', '-129'], ['int8', '128'], ['uint8', '256'], ['uint8', '-1'],
+            ['fixed16x2', '1.001'], ['ufixed16x3', '-0.01'], ['uint256', 1.5],
+        ] as [$type, $value]) {
+            try {
+                $codec->encodeParameters([new AbiParameter('', $type)], [$value]);
+                self::fail('Expected an unrepresentable numeric value to fail.');
+            } catch (ContractException $exception) {
+                self::assertNotSame('', $exception->getMessage());
+            }
+        }
+        $this->expectException(ContractException::class);
+        $codec->decodeParameters([new AbiParameter('', 'int8')], str_repeat('0', 62) . '80');
+    }
+
+    /**
+     * Repeated lookups use separate namespaces for errors, functions and event topics.
+     */
+    public function testAbiLookupsPreserveOverloadsAndExcludeAnonymousTopics(): void
+    {
+        $parameter = new AbiParameter('value', 'uint256');
+        $function = new AbiEntry('function', 'Moved', [$parameter], [], 'view');
+        $overload = new AbiEntry('function', 'Moved', [], [], 'view');
+        $error = new AbiEntry('error', 'Moved', [$parameter], [], 'nonpayable');
+        $event = new AbiEntry('event', 'Moved', [$parameter], [], 'nonpayable');
+        $anonymous = new AbiEntry('event', 'Hidden', [], [], 'nonpayable', true);
+        $abi = new Abi([$function, $error, $event, $anonymous, $overload]);
+        $snapshot = json_encode($abi, JSON_THROW_ON_ERROR);
+        for ($iteration = 0; $iteration < 2; ++$iteration) {
+            self::assertSame($function, $abi->functionBySelector($function->selector()));
+            self::assertSame($overload, $abi->function('Moved', 0));
+            self::assertSame($error, $abi->errorBySelector($function->selector()));
+            self::assertSame($event, $abi->eventByTopic($event->eventTopic()));
+            self::assertNull($abi->eventByTopic($anonymous->eventTopic()));
+            self::assertNull($abi->functionBySelector('00000000'));
+            self::assertSame($snapshot, json_encode($abi, JSON_THROW_ON_ERROR));
+        }
+    }
+
     private const string OWNER = 'TMVQGm1qAQYVdetCeGRRkTWYYrLXuHK2HC';
     private const string RECIPIENT = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
+
+    /**
+     * An empty hex data string encodes the same empty bytes as a typed ByteString.
+     */
+    public function testEmptyHexByteStringsHaveTheCanonicalEncoding(): void
+    {
+        $codec = new AbiCodec();
+        $parameters = [new AbiParameter('data', 'bytes')];
+        $expected = str_pad('20', 64, '0', STR_PAD_LEFT) . str_repeat('0', 64);
+
+        foreach (['0x', '0X', '', ByteString::fromBytes('')] as $value) {
+            self::assertSame($expected, $codec->encodeParameters($parameters, [$value]));
+        }
+    }
 
     /**
      * Produces the established ERC/TRC balanceOf selector.

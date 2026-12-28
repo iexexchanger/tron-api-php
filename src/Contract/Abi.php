@@ -27,6 +27,11 @@ final readonly class Abi implements JsonSerializable
     /** @var list<AbiEntry> */
     private array $entries;
 
+    /** @var array<string, AbiEntry> Entries keyed by kind and canonical signature. */
+    private array $identities;
+
+    private AbiHashIndex $hashIndex;
+
     /**
      * Rejects ambiguous duplicates and stores one copy of repeated error declarations.
      *
@@ -39,7 +44,6 @@ final readonly class Abi implements JsonSerializable
         }
 
         $identities = [];
-        $uniqueEntries = [];
         foreach ($entries as $entry) {
             if (!$entry instanceof AbiEntry) {
                 throw new ContractException('Every contract ABI entry must be an AbiEntry.');
@@ -53,11 +57,12 @@ final readonly class Abi implements JsonSerializable
                 }
                 throw new ContractException(sprintf('The ABI contains duplicate entry `%s`.', $identity));
             }
-            $identities[$identity] = true;
-            $uniqueEntries[] = $entry;
+            $identities[$identity] = $entry;
         }
 
-        $this->entries = $uniqueEntries;
+        $this->identities = $identities;
+        $this->entries = array_values($identities);
+        $this->hashIndex = new AbiHashIndex($this->entries);
     }
 
     /**
@@ -152,7 +157,7 @@ final readonly class Abi implements JsonSerializable
      */
     public function functionBySelector(string $selector): ?AbiEntry
     {
-        return $this->entryByHash('function', Hex::canonicalize($selector, 4));
+        return $this->hashIndex->find('function', Hex::canonicalize($selector, 4));
     }
 
     /**
@@ -160,7 +165,7 @@ final readonly class Abi implements JsonSerializable
      */
     public function errorBySelector(string $selector): ?AbiEntry
     {
-        return $this->entryByHash('error', Hex::canonicalize($selector, 4));
+        return $this->hashIndex->find('error', Hex::canonicalize($selector, 4));
     }
 
     /**
@@ -168,7 +173,7 @@ final readonly class Abi implements JsonSerializable
      */
     public function eventByTopic(string $topic): ?AbiEntry
     {
-        return $this->entryByHash('event', Hex::canonicalize($topic, 32));
+        return $this->hashIndex->find('event', Hex::canonicalize($topic, 32));
     }
 
     /**
@@ -176,13 +181,7 @@ final readonly class Abi implements JsonSerializable
      */
     public function constructor(): ?AbiEntry
     {
-        foreach ($this->entries as $entry) {
-            if ($entry->type === 'constructor') {
-                return $entry;
-            }
-        }
-
-        return null;
+        return $this->identities['constructor'] ?? null;
     }
 
     /**
@@ -225,58 +224,34 @@ final readonly class Abi implements JsonSerializable
      */
     private function resolve(string $type, string $nameOrSignature, ?int $argumentCount): AbiEntry
     {
-        $exactSignature = str_contains($nameOrSignature, '(');
-        $matches = [];
-
-        foreach ($this->entries as $entry) {
-            if ($entry->type !== $type) {
-                continue;
+        if (str_contains($nameOrSignature, '(')) {
+            $entry = $this->identities[$type . ':' . $nameOrSignature] ?? null;
+            if ($entry !== null && ($argumentCount === null || count($entry->inputs()) === $argumentCount)) {
+                return $entry;
+            }
+        } else {
+            $match = null;
+            foreach ($this->entries as $entry) {
+                if ($entry->type !== $type || $entry->name !== $nameOrSignature
+                    || ($argumentCount !== null && count($entry->inputs()) !== $argumentCount)
+                ) {
+                    continue;
+                }
+                if ($match !== null) {
+                    throw new ContractException(sprintf(
+                        'ABI %s `%s` is overloaded. Use its full canonical signature.',
+                        $type,
+                        $nameOrSignature,
+                    ));
+                }
+                $match = $entry;
             }
 
-            $matchesIdentity = $exactSignature
-                ? $entry->signature() === $nameOrSignature
-                : $entry->name === $nameOrSignature;
-            if ($matchesIdentity && ($argumentCount === null || count($entry->inputs()) === $argumentCount)) {
-                $matches[] = $entry;
-            }
-        }
-
-        if (count($matches) === 1) {
-            return $matches[0];
-        }
-
-        if ($matches === []) {
-            throw new ContractException(sprintf('ABI %s `%s` was not found.', $type, $nameOrSignature));
-        }
-
-        throw new ContractException(sprintf(
-            'ABI %s `%s` is overloaded; use its full canonical signature.',
-            $type,
-            $nameOrSignature,
-        ));
-    }
-
-    /**
-     * Resolves a selector/topic and rejects the rare case of an ABI hash collision.
-     */
-    private function entryByHash(string $type, string $hash): ?AbiEntry
-    {
-        $matches = [];
-        foreach ($this->entries as $entry) {
-            if ($entry->type !== $type || ($type === 'event' && $entry->anonymous)) {
-                continue;
-            }
-
-            $entryHash = $type === 'event' ? $entry->eventTopic() : $entry->selector();
-            if (hash_equals($entryHash, $hash)) {
-                $matches[] = $entry;
+            if ($match !== null) {
+                return $match;
             }
         }
 
-        if (count($matches) > 1) {
-            throw new ContractException(sprintf('ABI %s hash `%s` is ambiguous because of a collision.', $type, $hash));
-        }
-
-        return $matches[0] ?? null;
+        throw new ContractException(sprintf('ABI %s `%s` was not found.', $type, $nameOrSignature));
     }
 }
