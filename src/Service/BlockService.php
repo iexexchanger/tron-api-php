@@ -19,6 +19,7 @@ use IEXBase\TronAPI\Api\DataDecoder;
 use IEXBase\TronAPI\Api\Endpoint;
 use IEXBase\TronAPI\Encoding\Hex;
 use IEXBase\TronAPI\Enum\ConfirmationLevel;
+use IEXBase\TronAPI\Exception\ResponseDecodingException;
 use IEXBase\TronAPI\Exception\ValidationException;
 use IEXBase\TronAPI\Model\Block;
 
@@ -149,9 +150,18 @@ final readonly class BlockService
     {
         $data = $this->client->request($endpoint->request($parameters))->data();
 
-        return $data === []
-            ? null
-            : Block::fromNodeData(DataDecoder::object($data, 'block'), $level->isConfirmed());
+        if ($data === []) {
+            return null;
+        }
+        $block = Block::fromNodeData(DataDecoder::object($data, 'block'), $level->isConfirmed());
+        if (isset($parameters['num']) && $block->number !== $parameters['num']) {
+            throw new ResponseDecodingException('The node returned a block at a different height.');
+        }
+        if (isset($parameters['value']) && $block->id !== $parameters['value']) {
+            throw new ResponseDecodingException('The node returned a block with a different ID.');
+        }
+
+        return $block;
     }
 
     /**

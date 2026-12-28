@@ -17,6 +17,7 @@ namespace IEXBase\TronAPI\Tests\Service;
 use IEXBase\TronAPI\Api\ApiClient;
 use IEXBase\TronAPI\Configuration\NodeConfiguration;
 use IEXBase\TronAPI\Crypto\LocalPrivateKeySigner;
+use IEXBase\TronAPI\Exception\ResponseDecodingException;
 use IEXBase\TronAPI\Http\HttpRequest;
 use IEXBase\TronAPI\Http\HttpResponse;
 use IEXBase\TronAPI\Model\Asset;
@@ -49,6 +50,26 @@ final class NativeMarketWorkflowTest extends TestCase
 {
     private const string OWNER_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
     private const string ORDER_ID = 'abababababababababababababababababababababababababababababababab';
+
+    /**
+     * Keeps exchange and order lookups bound to the selected identifiers.
+     */
+    public function testMismatchedMarketIdentifiersAreRejected(): void
+    {
+        $transport = new QueueTransport(
+            HttpResponseFactory::json($this->exchangeData()),
+            HttpResponseFactory::json($this->orderData()),
+        );
+        try {
+            $this->exchangeService($transport)->find(8);
+            self::fail('The exchange identifier does not match.');
+        } catch (ResponseDecodingException $exception) {
+            self::assertNotSame('', $exception->getMessage());
+        }
+        $this->expectException(ResponseDecodingException::class);
+
+        $this->marketService($transport)->find(str_repeat('cd', 32));
+    }
 
     /**
      * Reads exchange lists, individual pools, and bounded native pages.

@@ -18,6 +18,7 @@ use IEXBase\TronAPI\Api\ApiClient;
 use IEXBase\TronAPI\Api\DataDecoder;
 use IEXBase\TronAPI\Api\Endpoint;
 use IEXBase\TronAPI\Enum\ConfirmationLevel;
+use IEXBase\TronAPI\Exception\ResponseDecodingException;
 use IEXBase\TronAPI\Model\Account;
 use IEXBase\TronAPI\Support\TextHelper;
 use IEXBase\TronAPI\Transaction\Transaction;
@@ -46,8 +47,15 @@ final readonly class AccountService
     {
         $endpoint = Endpoint::forConfirmation($level, Endpoint::GetAccount, Endpoint::GetConfirmedAccount);
         $data = $this->addressData($endpoint, $address);
+        if ($data === []) {
+            return null;
+        }
+        $account = Account::fromNodeData($data);
+        if (!$address->equals($account->address)) {
+            throw new ResponseDecodingException('The returned account does not match the requested address.');
+        }
 
-        return $data === [] ? null : Account::fromNodeData(DataDecoder::object($data, 'account'));
+        return $account;
     }
 
     /**
@@ -64,8 +72,17 @@ final readonly class AccountService
             Endpoint::GetConfirmedAccountById,
         );
         $data = $this->requestData($endpoint, ['account_id' => $accountId]);
+        if ($data === []) {
+            return null;
+        }
+        // java-tron's AccountIdIndexStore lowercases lookup keys but preserves the stored spelling.
+        if (array_key_exists('account_id', $data)
+            && strcasecmp(DataDecoder::string($data['account_id'], 'account_id'), $accountId) !== 0
+        ) {
+            throw new ResponseDecodingException('The returned account ID does not match the requested ID.');
+        }
 
-        return $data === [] ? null : Account::fromNodeData(DataDecoder::object($data, 'account'));
+        return Account::fromNodeData($data);
     }
 
     /**
@@ -78,10 +95,7 @@ final readonly class AccountService
      */
     public function resources(Address $address): array
     {
-        return DataDecoder::object(
-            $this->addressData(Endpoint::GetAccountResource, $address),
-            'account resources',
-        );
+        return $this->addressData(Endpoint::GetAccountResource, $address);
     }
 
     /**
@@ -91,10 +105,7 @@ final readonly class AccountService
      */
     public function bandwidth(Address $address): array
     {
-        return DataDecoder::object(
-            $this->addressData(Endpoint::GetAccountBandwidth, $address),
-            'account bandwidth',
-        );
+        return $this->addressData(Endpoint::GetAccountBandwidth, $address);
     }
 
     /**

@@ -36,6 +36,7 @@ use IEXBase\TronAPI\Service\TransferService;
 use IEXBase\TronAPI\Tests\Support\HttpResponseFactory;
 use IEXBase\TronAPI\Tests\Support\QueueTransport;
 use IEXBase\TronAPI\Tests\Support\TransactionFixture;
+use IEXBase\TronAPI\Transaction\SignatureWeight;
 use IEXBase\TronAPI\Transaction\Transaction;
 use IEXBase\TronAPI\Transaction\TransactionCostCalculator;
 use IEXBase\TronAPI\Transaction\TransactionFactory;
@@ -57,6 +58,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(BlockService::class)]
 #[CoversClass(NetworkService::class)]
 #[CoversClass(TransactionService::class)]
+#[CoversClass(SignatureWeight::class)]
 #[CoversClass(TransferService::class)]
 #[CoversClass(TransactionFactory::class)]
 #[CoversClass(TransactionCostCalculator::class)]
@@ -122,6 +124,146 @@ final class CoreWorkflowTest extends TestCase
     }
 
     /**
+     * Prevents a valid response for another address from being used as this account.
+     */
+    public function testAccountLookupVerifiesTheRequestedAddress(): void
+    {
+        $transport = new QueueTransport(HttpResponseFactory::json(['address' => self::RECIPIENT]));
+        $tron = Tron::create(NodeConfiguration::custom('https://node.example'), $transport);
+        $this->expectException(ResponseDecodingException::class);
+
+        $tron->accounts()->get((new LocalPrivateKeySigner(self::OWNER_KEY))->address());
+    }
+
+    /**
+     * java-tron indexes account IDs in lower case but returns the original spelling.
+     */
+    public function testAccountIdLookupUsesTheNodeCaseRules(): void
+    {
+        $transport = new QueueTransport(HttpResponseFactory::json([
+            'address' => self::RECIPIENT,
+            'account_id' => 'Merchant42',
+        ]));
+        $accounts = Tron::create(NodeConfiguration::custom('https://node.example'), $transport)->accounts();
+        $account = $accounts->getById('mERCHANT42');
+
+        self::assertNotNull($account);
+        self::assertSame('Merchant42', $account->rawData()['account_id']);
+        self::assertSame('mERCHANT42', $transport->request()->parameters['account_id']);
+    }
+
+    /**
+     * Verifies both forms of single block lookup while allowing absent blocks.
+     */
+    public function testBlockLookupsVerifyHeightAndId(): void
+    {
+        $id = str_repeat('ab', 32);
+        $response = HttpResponseFactory::json([
+            'blockID' => $id,
+            'block_header' => ['raw_data' => ['number' => 77, 'timestamp' => 1_700_000_001_000]],
+        ]);
+        $transport = new QueueTransport(HttpResponseFactory::json([]), $response, $response, $response, $response);
+        $blocks = new BlockService($this->client($transport));
+        self::assertNull($blocks->byNumber(78));
+        self::assertSame($id, $blocks->byNumber(77)?->id);
+        self::assertSame(77, $blocks->byId(strtoupper($id))?->number);
+
+        try {
+            $blocks->byNumber(79);
+            self::fail('Unexpected block height.');
+        } catch (ResponseDecodingException $exception) {
+            self::assertNotSame('', $exception->getMessage());
+        }
+        $this->expectException(ResponseDecodingException::class);
+        $blocks->byId(str_repeat('cd', 32));
+    }
+
+    /**
+     * Verifies account mutations and keeps explicit local signing separate from reads.
+     */
+    public function testAccountMutationRequestsAndPermissionWeights(): void
+    {
+        $signer = new LocalPrivateKeySigner(self::OWNER_KEY);
+        $owner = $signer->address();
+        $recipient = Address::fromBase58(self::RECIPIENT);
+        $transport = TransactionFixture::transport($owner, [
+            'AccountCreateContract' => ['account_address' => $recipient],
+            'AccountUpdateContract' => ['account_name' => 'Merchant'],
+            'SetAccountIdContract' => ['account_id' => 'merchant42'],
+        ]);
+        $configuration = NodeConfiguration::custom('https://node.example');
+        $tron = Tron::create($configuration, $transport);
+        $accounts = $tron->accounts();
+        $create = $accounts->create($owner, $recipient);
+        self::assertSame('AccountCreateContract', $create->approvedIntent()->contractType);
+        self::assertSame('AccountUpdateContract', $accounts->updateName($owner, 'Merchant')->approvedIntent()->contractType);
+        self::assertSame('SetAccountIdContract', $accounts->setId($owner, 'merchant42')->approvedIntent()->contractType);
+        $signed = $tron->transactions()->appendSignature($create, $signer);
+        self::assertCount(3, $transport->requests());
+
+        $approved = ['approved_list' => [$owner->toHex()]];
+        $responses = new QueueTransport(
+            HttpResponseFactory::json($approved + [
+                'permission' => ['threshold' => 1, 'keys' => [['address' => $owner->toHex(), 'weight' => 1]]],
+                'current_weight' => 1,
+            ]),
+            HttpResponseFactory::json($approved),
+            HttpResponseFactory::json(['approved_list' => [$owner->toHex(), $owner->toBase58()]]),
+        );
+        $transactions = Tron::create($configuration, $responses)->transactions();
+        $weight = $transactions->signatureWeight($signed);
+        self::assertTrue($weight->hasRequiredWeight());
+        self::assertTrue($weight->approvedSigners()[0]->equals($owner));
+        self::assertTrue($transactions->approvedSigners($signed)[0]->equals($owner));
+        $this->expectException(ResponseDecodingException::class);
+        $transactions->approvedSigners($signed);
+    }
+
+    /**
+     * Checks the independent roles and precision of network, block and ranking reads.
+     */
+    public function testNetworkAndBlockSnapshotsFollowTheRequestedRoutes(): void
+    {
+        $latest = ['blockID' => str_repeat('ab', 32), 'block_header' => ['raw_data' => ['number' => 20, 'timestamp' => 123]]];
+        $confirmed = ['blockID' => str_repeat('cd', 32), 'block_header' => ['raw_data' => ['number' => 18, 'timestamp' => 120]]];
+        $witness = ['address' => self::RECIPIENT, 'voteCount' => '9007199254740993'];
+        $transport = new QueueTransport(
+            HttpResponseFactory::json(['configNodeInfo' => ['versionName' => 'test']]),
+            HttpResponseFactory::json(['nodes' => [['address' => 'local']]]),
+            HttpResponseFactory::json(['prices' => '0:100']),
+            HttpResponseFactory::json(['prices' => '0:200']),
+            HttpResponseFactory::json(['prices' => '0:300']),
+            HttpResponseFactory::json(['burnTrxAmount' => '9007199254740993']),
+            HttpResponseFactory::json($latest),
+            HttpResponseFactory::json($confirmed),
+            HttpResponseFactory::json(['block' => [$confirmed]]),
+            HttpResponseFactory::json(['block' => [$confirmed]]),
+            HttpResponseFactory::json(['witnesses' => [$witness]]),
+            HttpResponseFactory::json(['witnesses' => [$witness]]),
+            HttpResponseFactory::json(['proposals' => []]),
+            HttpResponseFactory::json(['freeNetUsed' => 42]),
+        );
+        $tron = Tron::create(NodeConfiguration::custom('https://node.example'), $transport);
+        $network = $tron->network();
+        self::assertSame(['versionName' => 'test'], $network->nodeInfo()['configNodeInfo']);
+        self::assertSame('local', $network->peers()[0]['address']);
+        self::assertSame('0:100', $network->energyPrices());
+        self::assertSame('0:200', $network->bandwidthPrices());
+        self::assertSame('0:300', $network->memoFees());
+        self::assertSame('9007199254740993', $network->burnedTrx()->atomicValue());
+        $health = $network->health(1);
+        self::assertSame(2, $health->confirmationLag());
+        self::assertFalse($health->isHealthy());
+        self::assertSame(18, $tron->blocks()->latestCount(1)[0]->number);
+        self::assertTrue($tron->blocks()->range(18, 19)[0]->confirmed);
+        self::assertSame(['startNum' => 18, 'endNum' => 19, 'visible' => true], $transport->request(9)->parameters);
+        self::assertSame('9007199254740993', $tron->witnesses()->list()[0]->voteCount);
+        self::assertSame(self::RECIPIENT, $tron->witnesses()->page(0, 1)[0]->address->toBase58());
+        self::assertSame([], $tron->governance()->list());
+        self::assertSame(42, $tron->accounts()->bandwidth(Address::fromBase58(self::RECIPIENT))['freeNetUsed']);
+    }
+
+    /**
      * Parses account monetary fields as exact decimal strings from confirmed state.
      */
     public function testConfirmedAccountPreservesLargeBalances(): void
@@ -167,6 +309,20 @@ final class CoreWorkflowTest extends TestCase
             'account_id' => 'merchant42',
             'visible' => true,
         ], $transport->request()->parameters);
+    }
+
+    /**
+     * Rejects a response that explicitly identifies another permanent account.
+     */
+    public function testPermanentIdLookupRejectsAnotherAccount(): void
+    {
+        $transport = new QueueTransport(HttpResponseFactory::json([
+            'address' => self::RECIPIENT,
+            'account_id' => 'merchant43',
+        ]));
+        $tron = Tron::create(NodeConfiguration::custom('https://node.example'), $transport);
+        $this->expectException(ResponseDecodingException::class);
+        $tron->accounts()->getById('merchant42');
     }
 
     /**

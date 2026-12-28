@@ -110,12 +110,21 @@ final readonly class MarketService
             Endpoint::GetMarketOrder,
             Endpoint::GetConfirmedMarketOrder,
         );
+        $orderId = Hex::canonicalize($orderId, 32);
         $data = $this->client->request($endpoint->request([
-            'value' => Hex::canonicalize($orderId, 32),
+            'value' => $orderId,
             'visible' => true,
         ]))->data();
 
-        return $data === [] ? null : MarketOrder::fromNodeData(DataDecoder::object($data, 'market order'));
+        if ($data === []) {
+            return null;
+        }
+        $marketOrder = MarketOrder::fromNodeData(DataDecoder::object($data, 'market order'));
+        if ($marketOrder->id !== $orderId) {
+            throw new ResponseDecodingException('The returned market order does not match the requested ID.');
+        }
+
+        return $marketOrder;
     }
 
     /**

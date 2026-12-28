@@ -38,6 +38,32 @@ use PHPUnit\Framework\TestCase;
 final class AssetRequestTest extends TestCase
 {
     /**
+     * Validates limits after conversion to the protocol's milliseconds and int32 ratios.
+     */
+    public function testIssuanceRejectsUnrepresentableWindowsAndRatios(): void
+    {
+        $start = new DateTimeImmutable('2026-01-01T00:00:00.000Z');
+        foreach ([[1, 1, '+1 microsecond'], [2_147_483_648, 1, '+1 second'], [1, 2_147_483_648, '+1 second']] as [$trx, $tokens, $duration]) {
+            try {
+                new AssetIssuanceRequest(
+                    'Example',
+                    'EXT',
+                    Amount::fromAtomic(1),
+                    $trx,
+                    $tokens,
+                    $start,
+                    $start->modify($duration),
+                    '',
+                    'https://example.com',
+                );
+                self::fail('Issuance fields must fit their wire types.');
+            } catch (ValidationException $exception) {
+                self::assertNotSame('', $exception->getMessage());
+            }
+        }
+    }
+
+    /**
      * Produces every native issuance field without losing precision or timestamps.
      */
     public function testIssuanceProducesCompleteNativeFields(): void

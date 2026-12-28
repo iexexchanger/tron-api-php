@@ -25,6 +25,8 @@ use IEXBase\TronAPI\Value\Amount;
  */
 final readonly class AssetIssuanceRequest
 {
+    private const int MAX_RATIO = 2_147_483_647;
+
     /** @var list<FrozenSupply> */
     private array $frozenSupplies;
 
@@ -54,11 +56,11 @@ final readonly class AssetIssuanceRequest
         if ($totalSupply->isZero() || $totalSupply->decimals() > 6) {
             throw new ValidationException('TRC-10 total supply must be positive and use no more than six decimals.');
         }
-        IntegerHelper::positive($trxRatio, 'TRC-10 TRX ratio');
-        IntegerHelper::positive($tokenRatio, 'TRC-10 token ratio');
+        IntegerHelper::between($trxRatio, 1, self::MAX_RATIO, 'TRC-10 TRX ratio');
+        IntegerHelper::between($tokenRatio, 1, self::MAX_RATIO, 'TRC-10 token ratio');
         IntegerHelper::nonNegative($freeAssetNetLimit, 'TRC-10 free asset bandwidth limit');
         IntegerHelper::nonNegative($publicFreeAssetNetLimit, 'TRC-10 public bandwidth limit');
-        if ($endsAt <= $startsAt) {
+        if ((int) $endsAt->format('Uv') <= (int) $startsAt->format('Uv')) {
             throw new ValidationException('A TRC-10 issuance end time must be later than its start time.');
         }
 

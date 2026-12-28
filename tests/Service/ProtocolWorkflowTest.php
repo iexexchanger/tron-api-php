@@ -16,9 +16,12 @@ namespace IEXBase\TronAPI\Tests\Service;
 
 use DateTimeImmutable;
 use IEXBase\TronAPI\Api\ApiClient;
+use IEXBase\TronAPI\Asset\AssetIssuanceRequest;
+use IEXBase\TronAPI\Asset\AssetUpdateRequest;
 use IEXBase\TronAPI\Configuration\NodeConfiguration;
 use IEXBase\TronAPI\Crypto\LocalPrivateKeySigner;
 use IEXBase\TronAPI\Enum\ResourceType;
+use IEXBase\TronAPI\Exception\ResponseDecodingException;
 use IEXBase\TronAPI\Exception\ValidationException;
 use IEXBase\TronAPI\Governance\ProposalParameter;
 use IEXBase\TronAPI\Governance\WitnessVote;
@@ -57,6 +60,87 @@ final class ProtocolWorkflowTest extends TestCase
 {
     private const string OWNER_KEY = '0000000000000000000000000000000000000000000000000000000000000001';
     private const string RECIPIENT = 'TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY';
+
+    /**
+     * Keeps issuer identity and token precision consistent across the three listing routes.
+     */
+    public function testAssetListingsAndParticipationUseTheSameIssuer(): void
+    {
+        $response = HttpResponseFactory::json(['assetIssue' => [[
+            'id' => '1002000',
+            'name' => 'Example',
+            'owner_address' => self::RECIPIENT,
+            'total_supply' => 123,
+            'start_time' => 1_700_000_000_000,
+            'end_time' => 1_800_000_000_000,
+        ]]]);
+        $owner = (new LocalPrivateKeySigner(self::OWNER_KEY))->address();
+        $issuer = Address::fromBase58(self::RECIPIENT);
+        $intent = new TransactionIntent('ParticipateAssetIssueContract', $owner, [
+            'asset_name' => '1002000', 'to_address' => $issuer, 'amount' => 1_000_000,
+        ]);
+        $transport = new QueueTransport($response, $response, $response, HttpResponseFactory::json(TransactionFixture::data($intent)));
+        $service = Tron::create(NodeConfiguration::custom('https://node.example'), $transport)->assets();
+        $asset = $service->byName('Example')[0];
+        self::assertSame($asset->id, $service->list(0, 1)[0]->id);
+        self::assertTrue($service->issuedBy($issuer)[0]->issuerAddress->equals($issuer));
+        $payment = Amount::fromDecimal('1');
+        $transaction = $service->participate($owner, $issuer, $asset, $payment);
+        self::assertSame('ParticipateAssetIssueContract', $transaction->approvedIntent()->contractType);
+        self::assertSame(self::RECIPIENT, $transport->request(3)->parameters['to_address']);
+
+        $this->expectException(ValidationException::class);
+        $service->participate($owner, $owner, $asset, $payment);
+    }
+
+    /**
+     * Verifies issue, update and unfreeze workflows including explicit zero quotas.
+     */
+    public function testAssetManagementUsesRequestValuesWithoutCoercion(): void
+    {
+        $owner = Address::fromBase58(self::RECIPIENT);
+        $issuance = new AssetIssuanceRequest(
+            'Example',
+            'EXT',
+            Amount::fromAtomic(1_234_567, 0),
+            1,
+            10,
+            new DateTimeImmutable('2030-01-01T00:00:00Z'),
+            new DateTimeImmutable('2030-02-01T00:00:00Z'),
+            'First version',
+            'https://example.com/token',
+        );
+        $update = new AssetUpdateRequest('Next version', 'https://example.com/token', 0, 50);
+        $transport = TransactionFixture::transport($owner, [
+            'AssetIssueContract' => $issuance->fields(),
+            'UpdateAssetContract' => $update->fields(),
+            'UnfreezeAssetContract' => [],
+        ]);
+        $service = Tron::create(NodeConfiguration::custom('https://node.example'), $transport)->assets();
+        self::assertSame($issuance->fields(), $service->createIssuance($owner, $issuance)->approvedIntent()->contractFields());
+        self::assertSame($update->fields(), $service->update($owner, $update)->approvedIntent()->contractFields());
+        self::assertSame('UnfreezeAssetContract', $service->unfreeze($owner)->approvedIntent()->contractType);
+        self::assertSame(1_234_567, $transport->request()->parameters['total_supply']);
+    }
+
+    /**
+     * Rejects token precision and metadata belonging to a different TRC-10 asset.
+     */
+    public function testAssetLookupChecksTheRequestedId(): void
+    {
+        $response = HttpResponseFactory::json([
+            'id' => '1002000',
+            'owner_address' => self::RECIPIENT,
+            'total_supply' => 123,
+            'start_time' => 1_700_000_000_000,
+            'end_time' => 1_800_000_000_000,
+        ]);
+        $api = $this->api(new QueueTransport($response, $response));
+        $assets = new AssetService($api, new TransactionFactory($api));
+        self::assertSame('1002000', $assets->byId('1002000')?->id);
+        $this->expectException(ResponseDecodingException::class);
+        $assets->byId('1002001');
+    }
 
     /**
      * Parses token-specific precision and uses it for a verified TRC-10 transfer.
@@ -246,6 +330,22 @@ final class ProtocolWorkflowTest extends TestCase
         }
         self::assertSame($contracts['ProposalCreateContract']['parameters'], $transport->request(5)->parameters['parameters']);
         self::assertFalse($transport->request(6)->parameters['is_add_approval']);
+    }
+
+    /**
+     * A different valid proposal must never satisfy the requested lookup.
+     */
+    public function testProposalLookupVerifiesTheRequestedId(): void
+    {
+        $api = $this->api(new QueueTransport(HttpResponseFactory::json([
+            'proposal_id' => 7,
+            'proposer_address' => self::RECIPIENT,
+            'create_time' => 1_700_000_000_000,
+            'expiration_time' => 1_700_100_000_000,
+        ])));
+        $this->expectException(ResponseDecodingException::class);
+
+        (new GovernanceService($api, new TransactionFactory($api)))->find(8);
     }
 
     /**

@@ -20,6 +20,7 @@ use IEXBase\TronAPI\Api\Endpoint;
 use IEXBase\TronAPI\Asset\AssetIssuanceRequest;
 use IEXBase\TronAPI\Asset\AssetUpdateRequest;
 use IEXBase\TronAPI\Enum\ConfirmationLevel;
+use IEXBase\TronAPI\Exception\ResponseDecodingException;
 use IEXBase\TronAPI\Exception\ValidationException;
 use IEXBase\TronAPI\Model\Asset;
 use IEXBase\TronAPI\Transaction\Transaction;
@@ -59,7 +60,15 @@ final readonly class AssetService
             'visible' => true,
         ]))->data();
 
-        return $data === [] ? null : Asset::fromNodeData(DataDecoder::object($data, 'asset'));
+        if ($data === []) {
+            return null;
+        }
+        $asset = Asset::fromNodeData(DataDecoder::object($data, 'asset'));
+        if ($asset->id !== $assetId) {
+            throw new ResponseDecodingException('The returned TRC-10 asset does not match the requested ID.');
+        }
+
+        return $asset;
     }
 
     /**
@@ -191,6 +200,9 @@ final readonly class AssetService
         ?Memo $memo = null,
         int $permissionId = 0,
     ): Transaction {
+        if (!$asset->issuerAddress->equals($issuerAddress)) {
+            throw new ValidationException('TRC-10 participation must use the selected token issuer.');
+        }
         if ($trxAmount->decimals() !== Amount::TRX_DECIMALS || $trxAmount->isZero()) {
             throw new ValidationException('TRC-10 participation requires a positive TRX amount with six decimals.');
         }

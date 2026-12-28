@@ -18,6 +18,7 @@ use IEXBase\TronAPI\Api\ApiClient;
 use IEXBase\TronAPI\Api\DataDecoder;
 use IEXBase\TronAPI\Api\Endpoint;
 use IEXBase\TronAPI\Enum\ConfirmationLevel;
+use IEXBase\TronAPI\Exception\ResponseDecodingException;
 use IEXBase\TronAPI\Exception\ValidationException;
 use IEXBase\TronAPI\Model\Exchange;
 use IEXBase\TronAPI\Support\IntegerHelper;
@@ -65,7 +66,15 @@ final readonly class ExchangeService
         $endpoint = Endpoint::forConfirmation($level, Endpoint::GetExchange, Endpoint::GetConfirmedExchange);
         $data = $this->client->request($endpoint->request(['id' => $exchangeId]))->data();
 
-        return $data === [] ? null : Exchange::fromNodeData(DataDecoder::object($data, 'exchange'));
+        if ($data === []) {
+            return null;
+        }
+        $exchange = Exchange::fromNodeData(DataDecoder::object($data, 'exchange'));
+        if ($exchange->id !== $exchangeId) {
+            throw new ResponseDecodingException('The returned exchange does not match the requested ID.');
+        }
+
+        return $exchange;
     }
 
     /**

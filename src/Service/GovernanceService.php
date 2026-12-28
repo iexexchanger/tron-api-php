@@ -17,6 +17,7 @@ namespace IEXBase\TronAPI\Service;
 use IEXBase\TronAPI\Api\ApiClient;
 use IEXBase\TronAPI\Api\DataDecoder;
 use IEXBase\TronAPI\Api\Endpoint;
+use IEXBase\TronAPI\Exception\ResponseDecodingException;
 use IEXBase\TronAPI\Exception\ValidationException;
 use IEXBase\TronAPI\Governance\ProposalParameter;
 use IEXBase\TronAPI\Model\Proposal;
@@ -78,9 +79,15 @@ final readonly class GovernanceService
 
         $data = $this->client->request(Endpoint::GetProposal->request(['id' => $proposalId]))->data();
 
-        return $data === []
-            ? null
-            : Proposal::fromNodeData(DataDecoder::object($data, 'proposal'));
+        if ($data === []) {
+            return null;
+        }
+        $proposal = Proposal::fromNodeData(DataDecoder::object($data, 'proposal'));
+        if ($proposal->id !== $proposalId) {
+            throw new ResponseDecodingException('The returned proposal does not match the requested ID.');
+        }
+
+        return $proposal;
     }
 
     /**
