@@ -16,7 +16,6 @@ $amount = Amount::fromDecimal(ExampleEnvironment::value('TRON_AMOUNT', '1.250001
 
 ExampleEnvironment::output([
     'account' => [
-        'private_key' => $signer->exportPrivateKey(),
         'public_key' => $signer->publicKeyHex(),
         'base58_address' => $address->toBase58(),
         'tron_hex_address' => $address->toHex(),

@@ -60,6 +60,16 @@ final class ExampleEnvironment
     }
 
     /**
+     * Preserves every byte of a message, memo or passphrase, including whitespace.
+     */
+    public static function exactValue(string $name, string $default): string
+    {
+        $value = getenv($name);
+
+        return $value === false ? $default : $value;
+    }
+
+    /**
      * Parses a required TRON address from Base58Check or hexadecimal text.
      */
     public static function address(string $name): Address
@@ -97,7 +107,7 @@ final class ExampleEnvironment
      */
     public static function jsonArray(string $name, string $default = '[]'): array
     {
-        $decoded = json_decode(self::value($name, $default), true, 512, JSON_THROW_ON_ERROR);
+        $decoded = json_decode(self::value($name, $default), true, 512, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
         if (!is_array($decoded)) {
             throw new RuntimeException(sprintf('%s must contain a JSON array or object.', $name));
         }

@@ -25,7 +25,7 @@ $transaction = $token->transfer(
     $recipient,
     $amount,
     $feeLimit,
-    Memo::fromText(ExampleEnvironment::value('TRON_MEMO', 'TRC-20 transfer')),
+    Memo::fromText(ExampleEnvironment::exactValue('TRON_MEMO', 'TRC-20 transfer')),
 );
 
 ExampleEnvironment::output([

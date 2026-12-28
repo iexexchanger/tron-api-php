@@ -12,7 +12,7 @@ $signer = ExampleEnvironment::signer();
 $tron = ExampleEnvironment::tron();
 $recipient = ExampleEnvironment::address('TRON_RECIPIENT');
 $amount = Amount::fromDecimal(ExampleEnvironment::value('TRON_AMOUNT', '1'));
-$memo = Memo::fromText(ExampleEnvironment::value('TRON_MEMO', 'TronAPI 6.0 example'));
+$memo = Memo::fromText(ExampleEnvironment::exactValue('TRON_MEMO', 'TronAPI 6.0 example'));
 $transaction = $tron->transfers()->createTrxTransfer(
     $signer->address(),
     $recipient,

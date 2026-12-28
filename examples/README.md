@@ -17,22 +17,24 @@ SolidityNode, indexer, and JSON-RPC endpoints.
 
 ## Local key examples
 
-Generate a standalone account, print its private/public keys, convert its
-address, and work with exact TRX amounts:
+Generate an ephemeral account, inspect its public key and addresses, and
+convert exact TRX amounts.
 
 ```bash
 php examples/01-addresses-and-amounts.php
 ```
 
-Generate a BIP-39/BIP-32 wallet, print its recovery phrase, private key, xprv,
-xpub, and watch-only address:
+Derive two public addresses from a BIP-39/BIP-32 wallet. The second derivation
+uses a watch-only branch.
 
 ```bash
 php examples/18-hierarchical-wallet.php
 ```
 
 Set `TRON_MNEMONIC` and optional `TRON_PASSPHRASE` to restore an existing
-derivation instead of generating a new one.
+derivation. Spaces in `TRON_PASSPHRASE` and `TRON_MESSAGE` are significant.
+Examples 01, 18 and 19 omit private keys and recovery data. New demo wallets
+are discarded on exit. Do not fund them.
 
 ## Balances
 
@@ -104,7 +106,8 @@ TRON_AMOUNT=1.25 \
 php examples/04-send-trx-transaction.php
 ```
 
-To broadcast the same verified transaction:
+Each execution constructs a new transaction and may produce a different ID.
+Set the flag on the intended run to broadcast it.
 
 ```bash
 TRON_BROADCAST=1 \
@@ -114,9 +117,9 @@ TRON_AMOUNT=1.25 \
 php examples/04-send-trx-transaction.php
 ```
 
-A transport failure during broadcast is intentionally not retried. The printed
-transaction ID can be queried before deciding whether another broadcast is
-required.
+The SDK does not retry a broadcast after a transport failure. Check the
+original transaction ID with example 13 before deciding what to do next.
+Rerunning a transfer can create a second payment.
 
 Build, sign, and optionally broadcast a TRC-20 token transfer with an exact
 token amount and an explicit TRX fee limit:
@@ -135,7 +138,7 @@ php examples/09-send-trc20-transaction.php
 
 | File | Demonstrates |
 | --- | --- |
-| `01-addresses-and-amounts.php` | Random local account, private/public keys, Base58/hex addresses, exact TRX/sun |
+| `01-addresses-and-amounts.php` | Ephemeral account, public key, Base58/hex addresses, exact TRX/sun |
 | `02-account-block-and-network.php` | TRX/TRC-10 balances, account resources, blocks, node and chain prices |
 | `03-custom-node-topology.php` | Independent FullNode, SolidityNode, indexer, JSON-RPC and role-specific authentication |
 | `04-send-trx-transaction.php` | Verified TRX transfer, memo, Bandwidth estimate, local signature, optional broadcast |
@@ -147,12 +150,12 @@ php examples/09-send-trc20-transaction.php
 | `10-contract-deployment.php` | ABI/bytecode deployment and predicted contract address |
 | `11-abi-and-events.php` | Function calldata and confirmed receipt-event decoding |
 | `12-work-with-tokens.php` | Optional TRC-20, TRC-721 and TRC-1155 metadata, ownership and balances |
-| `13-get-transactions.php` | Native, TRC-20 and internal history, cursor pagination, transaction and receipt lookup |
+| `13-get-transactions.php` | Native, TRC-20 and internal history, cursor pagination, transaction, receipt and execution status |
 | `14-json-rpc.php` | TRON JSON-RPC node accounts, chain, block, balance and code reads |
 | `15-witnesses-and-governance.php` | Super Representatives, proposals and maintenance time |
 | `16-native-exchange-and-market.php` | Native exchange list, market pairs, orders and prices |
 | `17-low-level-endpoints.php` | Typed low-level access and active shielded TRC-20 routes |
-| `18-hierarchical-wallet.php` | BIP-39/BIP-32/BIP-44, private keys, xprv/xpub and watch-only derivation |
+| `18-hierarchical-wallet.php` | BIP-39/BIP-32/BIP-44 and watch-only public derivation |
 | `19-message-signature.php` | Local key generation plus TronWeb-compatible Message Signature V2 sign/recover/verify |
 
 Each script validates required values and throws a descriptive exception when

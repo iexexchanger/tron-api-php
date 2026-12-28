@@ -24,6 +24,55 @@ use PHPUnit\Framework\TestCase;
 final class ExampleCatalogTest extends TestCase
 {
     /**
+     * Keeps illustrative console output free of private wallet exports.
+     */
+    public function testExamplesAvoidPrintingPrivateWalletExports(): void
+    {
+        $addresses = $this->runLocalExample('01-addresses-and-amounts');
+        self::assertIsArray($addresses['account']);
+        self::assertArrayNotHasKey('private_key', $addresses['account']);
+        self::assertTrue($addresses['account']['round_trip_matches']);
+
+        $wallet = $this->runLocalExample('18-hierarchical-wallet');
+        foreach (['mnemonic', 'entropy', 'first_private_key', 'first_xprv', 'account_xpub'] as $field) {
+            self::assertArrayNotHasKey($field, $wallet);
+        }
+        self::assertFalse($wallet['watch_only_has_private_key']);
+
+        $signature = $this->runLocalExample('19-message-signature');
+        self::assertArrayNotHasKey('private_key', $signature);
+        self::assertSame("  example\n", $signature['message']);
+        self::assertTrue($signature['verified']);
+    }
+
+    /**
+     * Executes only local examples with a fresh environment and a synthetic message.
+     *
+     * @return array<mixed> Decoded JSON output of one example.
+     */
+    private function runLocalExample(string $name): array
+    {
+        $process = proc_open(
+            [PHP_BINARY, dirname(__DIR__, 2) . '/examples/' . $name . '.php'],
+            [1 => ['pipe', 'w'], 2 => STDERR],
+            $pipes,
+            null,
+            ['TRON_MESSAGE' => "  example\n"],
+        );
+        if (!is_resource($process)) {
+            self::fail('Could not start the local example.');
+        }
+        $output = stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        self::assertSame(0, proc_close($process));
+        self::assertIsString($output);
+        $data = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($data);
+
+        return $data;
+    }
+
+    /**
      * Requires every numbered example to appear exactly once in the complete example map.
      */
     public function testEveryNumberedExampleIsCatalogued(): void

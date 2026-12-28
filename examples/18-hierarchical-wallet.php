@@ -11,7 +11,7 @@ use IEXBase\TronAPI\Examples\ExampleEnvironment;
 require_once __DIR__ . '/ExampleEnvironment.php';
 
 $configuredMnemonic = ExampleEnvironment::optional('TRON_MNEMONIC');
-$passphrase = ExampleEnvironment::optional('TRON_PASSPHRASE') ?? '';
+$passphrase = ExampleEnvironment::exactValue('TRON_PASSPHRASE', '');
 $wallet = $configuredMnemonic === null
     ? HierarchicalWallet::generate(passphrase: $passphrase)
     : HierarchicalWallet::fromMnemonic(MnemonicPhrase::parse($configuredMnemonic), $passphrase);
@@ -23,15 +23,10 @@ $accountXpub = $wallet->accountExtendedPublicKey(0);
 $secondWatchOnlyAccount = ExtendedKey::fromBase58($accountXpub)->derivePath('0/1');
 
 ExampleEnvironment::output([
-    'mnemonic' => $mnemonic->export(),
-    'entropy' => $mnemonic->exportEntropy(),
     'word_count' => $mnemonic->wordCount(),
     'first_path' => (string) $firstPath,
     'first_address' => $firstAccount->address(),
-    'first_private_key' => $firstAccount->signer()->exportPrivateKey(),
     'first_public_key' => $firstAccount->publicKeyHex(),
-    'first_xprv' => $firstAccount->exportPrivate(),
-    'account_xpub' => $accountXpub,
     'second_watch_only_address' => $secondWatchOnlyAccount->address(),
     'watch_only_has_private_key' => $secondWatchOnlyAccount->hasPrivateKey(),
 ]);
