@@ -20,8 +20,10 @@ use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\FnStream;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
+use GuzzleHttp\Psr7\Utils;
 use IEXBase\TronAPI\Api\ApiClient;
 use IEXBase\TronAPI\Api\ApiRequest;
 use IEXBase\TronAPI\Api\ApiResponse;
@@ -37,9 +39,11 @@ use IEXBase\TronAPI\Http\GuzzleTransport;
 use IEXBase\TronAPI\Http\HttpRequest;
 use IEXBase\TronAPI\Http\HttpResponse;
 use IEXBase\TronAPI\Tests\Support\QueueTransport;
+use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\StreamInterface;
 
 /**
  * Verifies transport semantics and strict decoding of untrusted endpoint data.
@@ -202,6 +206,180 @@ final class TransportAndPayloadTest extends TestCase
             1.0,
             2.0,
             4,
+        ));
+    }
+
+    /**
+     * Guzzle 8 can report EOF only after reading the empty chunk that ends the response.
+     */
+    public function testGuzzleTransportAcceptsFinalEmptyReadAtResponseLimit(): void
+    {
+        $expected = '{"balance":1}';
+        $response = $this->sendChunkedResponse(strlen($expected), '{"balance":', '1}', '');
+
+        self::assertSame($expected, $response->body);
+    }
+
+    /**
+     * A response may contain just the terminating chunk without any payload bytes.
+     */
+    public function testGuzzleTransportAcceptsEmptyChunkedBody(): void
+    {
+        self::assertSame('', $this->sendChunkedResponse(1024, '')->body);
+    }
+
+    /**
+     * Exercises the installed Guzzle and PSR-7 stream implementations over HTTP/1.1.
+     * The local server terminates the stream separately at the exact byte limit.
+     */
+    public function testRealChunkedHttpResponseAtTheByteLimit(): void
+    {
+        $expected = '{"data":"' . str_repeat('a', 8_192) . str_repeat('b', 8_192) . '"}';
+        $response = $this->readLoopbackResponse(strlen($expected));
+        self::assertSame(200, $response->statusCode);
+        self::assertSame($expected, $response->body);
+    }
+
+    /**
+     * A valid JSON payload is still incomplete when the terminal HTTP chunk never arrives.
+     */
+    public function testRealChunkedHttpResponseRequiresTheTerminalChunk(): void
+    {
+        $this->expectException(TransportException::class);
+        $this->readLoopbackResponse(32_768, truncated: true);
+    }
+
+    /**
+     * Both supported transports must stop an oversized HTTP response without retrying it.
+     */
+    public function testRealOversizedResponseIsNotRetryable(): void
+    {
+        try {
+            $this->readLoopbackResponse(16_393);
+            self::fail('The response exceeded the configured limit.');
+        } catch (TransportException $exception) {
+            self::assertFalse($exception->retryable);
+            self::assertStringContainsString('configured limit', $exception->getMessage());
+        }
+    }
+
+    /**
+     * Starts an isolated one-request server and joins it on both success and failure.
+     */
+    private function readLoopbackResponse(int $limit, bool $truncated = false): HttpResponse
+    {
+        $server = proc_open(
+            [PHP_BINARY, dirname(__DIR__) . '/Support/serve-chunked.php', $truncated ? 'truncated' : 'complete'],
+            [1 => ['pipe', 'w'], 2 => STDERR],
+            $pipes,
+        );
+        if (!is_resource($server)) {
+            self::fail('Could not start the local HTTP test server.');
+        }
+
+        try {
+            stream_set_timeout($pipes[1], 5);
+            $address = trim((string) fgets($pipes[1]));
+            self::assertMatchesRegularExpression('/^127\.0\.0\.1:[0-9]+$/D', $address);
+            $request = new HttpRequest(HttpMethod::Get, 'http://' . $address . '/', [], [], 2.0, 5.0, $limit);
+
+            return (new GuzzleTransport(new Client(['proxy' => ''])))->send($request);
+        } finally {
+            fclose($pipes[1]);
+            self::assertSame(0, proc_close($server));
+        }
+    }
+
+    /**
+     * A connection can close after a valid JSON value but before the declared end of the message.
+     */
+    public function testShortResponseWithValidJsonIsATransportFailure(): void
+    {
+        $this->expectException(TransportException::class);
+        $this->expectExceptionMessage('Content-Length');
+
+        $this->sendStream(Utils::streamFor('{}'), 128, ['Content-Length' => '3']);
+    }
+
+    /**
+     * Content-Length counts bytes and can be equal to the inclusive transport limit.
+     */
+    public function testFixedLengthResponseAtTheByteLimit(): void
+    {
+        $json = '{"text":"€"}';
+        $size = strlen($json);
+        $response = $this->sendStream(Utils::streamFor($json), $size, ['content-length' => (string) $size]);
+
+        self::assertSame($json, $response->body);
+    }
+
+    /**
+     * An empty read before EOF must not silently truncate a partially received response.
+     */
+    public function testGuzzleTransportRejectsStalledResponseStream(): void
+    {
+        $this->expectException(TransportException::class);
+        $this->expectExceptionMessage('The TRON response stream stopped before reaching end-of-file.');
+
+        $this->sendChunkedResponse(1024, '{"balance":', '', '1}');
+    }
+
+    /**
+     * Initial EOF queries can fail before the first body read.
+     */
+    public function testStreamInitializationFailureIsATransportException(): void
+    {
+        $body = FnStream::decorate(Utils::streamFor(''), [
+            'eof' => static fn (): bool => throw new LogicException('Stream closed'),
+        ]);
+        $this->expectException(TransportException::class);
+        $this->sendStream($body, 1024);
+    }
+
+    /**
+     * Simulates a PSR-7 body that reaches EOF only once the last read has been consumed.
+     */
+    private function sendChunkedResponse(int $maximumBytes, string ...$chunks): HttpResponse
+    {
+        $body = FnStream::decorate(Utils::streamFor(''), [
+            'eof' => static function () use (&$chunks): bool {
+                return $chunks === [];
+            },
+            'read' => static function (int $length) use (&$chunks): string {
+                $chunk = array_shift($chunks) ?? throw new LogicException('Unexpected read past EOF.');
+                self::assertLessThanOrEqual($length, strlen($chunk));
+
+                return $chunk;
+            },
+        ]);
+
+        return $this->sendStream($body, $maximumBytes);
+    }
+
+    /**
+     * Executes the actual Guzzle adapter with a deterministic response stream.
+     *
+     * @param array<string, string> $headers Response headers after Guzzle has processed the stream.
+     */
+    private function sendStream(
+        StreamInterface $body,
+        int $maximumBytes,
+        array $headers = ['Transfer-Encoding' => 'chunked'],
+    ): HttpResponse {
+        $transport = new GuzzleTransport(new Client([
+            'handler' => HandlerStack::create(new MockHandler([
+                new Response(200, $headers, $body),
+            ])),
+        ]));
+
+        return $transport->send(new HttpRequest(
+            HttpMethod::Post,
+            'https://node.example/wallet/getaccount',
+            [],
+            [],
+            1.0,
+            2.0,
+            $maximumBytes,
         ));
     }
 
