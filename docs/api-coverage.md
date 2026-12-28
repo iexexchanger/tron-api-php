@@ -55,7 +55,7 @@ Stake 1.0 freeze/unfreeze/delegation routes are isolated in
 - Constant calls from latest or confirmed state.
 - Simulation, Energy estimation, verified trigger transactions.
 - Deployment, constructor encoding, fee/call/token values, origin Energy,
-  resource percentage, library addresses, and ABI.
+  resource percentage and ABI. Link external libraries in compiled bytecode before deployment.
 - Caller Energy percentage, origin Energy limit, and ABI clearing.
 - Return, revert, custom-error, receipt log, anonymous event, and indexed topic
   decoding.
@@ -142,6 +142,14 @@ filters accept only their documented numeric/latest range and reject
 exclusive block hash. JSON-RPC error objects raise `JsonRpcException` with their
 original code/message/data. `request()` remains available for a newly introduced
 method while retaining envelope/version/request-ID validation.
+
+Typed RPC methods validate their declared result shapes. Block and transaction
+lookups preserve `null`, log queries return lists of objects, and filter changes
+contain 32-byte block hashes or log objects. `eth_syncing` returns an object or
+`false`. The codec distinguishes `{}` from `[]` before converting validated
+objects, including nested provider fields, to associative arrays.
+Invalid results raise `ResponseDecodingException`. Empty named arguments are
+encoded as `{}` inside the ordered `params` list.
 
 `BlockTag::Pending` remains present only for 6.0 source compatibility and is
 rejected locally because java-tron does not implement pending-state queries.

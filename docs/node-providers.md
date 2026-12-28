@@ -95,9 +95,20 @@ default response limit is 32 MiB and can be changed through
 
 The bounded `RetryPolicy` applies only to requests marked as retryable when they
 encounter connection failures, rate limiting, or transient server responses.
-Backoff respects server retry guidance where available and uses overflow-safe
-integer arithmetic. Broadcast requests are never automatically retried because
-an earlier attempt may already have reached the node.
+`Retry-After` accepts a delay in seconds or a GMT HTTP date. If a server error
+or rate limit requires a longer wait than `maximumDelayMilliseconds`, the client
+throws `HttpException` or `RateLimitException` immediately. Both exceptions expose
+`retryAfterSeconds`. A header takes precedence over a delay in a rate-limit message.
+The SDK never automatically retries broadcasts or JSON-RPC calls.
+
+Guzzle 8 validates HTTP chunks as it streams. Guzzle 7 uses the default cURL
+handler with a size-limited temporary stream, since the PHP HTTP wrapper can
+hide a missing final chunk. A custom handler must report incomplete transfers.
+The SDK checks the effective `Content-Length` on fixed-length responses and
+accepts a final empty read at EOF. An empty read before EOF raises
+`TransportException`. At the JSON layer a blank HTTP 200
+body raises `ResponseDecodingException`. A valid empty object can still indicate
+a missing account or transaction.
 
 To use another transport:
 

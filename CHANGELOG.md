@@ -2,6 +2,60 @@
 
 All notable changes to TronAPI are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- `ExecutionStatus` and `TransactionReceipt::executionStatus(?Transaction)`
+  distinguish successful, failed and inconclusive execution. Pass a matching
+  transaction to `isSuccessful()` or `requireSuccessfulExecution()` for native
+  operations whose default success fields are absent.
+- Local HTTP integration coverage, isolated example tests, strict Pint checks
+  and a PHP 8.4/8.5 CI matrix with both supported Guzzle lines.
+
+### Changed
+
+- Composer now enforces the documented 64-bit platform requirement. The
+  package name remains `iexbase/tron-api` after the GitHub move.
+- Guzzle now requires `^7.19.1 || ^8.8.1`. Guzzle 7 uses its default cURL
+  handler with a bounded sink. Guzzle 8 keeps direct response streaming.
+- Declare the directly used PSR-7 packages and require `simplito/bn-php`
+  1.1.4 or newer within 1.x to keep PHP deprecations out of JSON output.
+  CI also tests Composer's lowest permitted dependency set.
+- Typed JSON-RPC methods validate object, list, tuple and nullable results.
+  The low-level `request()` method still accepts arbitrary JSON-RPC results.
+- Deployment defaults to a positive creator Energy limit of `10_000_000`.
+  An explicit zero is rejected. TRC-10 IDs remain strings at the call boundary
+  and use numeric int64 fields in deployment and trigger payloads.
+- The ABI caches selectors and topics per definition, with exact numeric word
+  handling isolated from traversal. Examples omit private wallet exports and
+  preserve whitespace in messages, memos and passphrases.
+
+### Fixed
+
+- Reject incomplete fixed-length and chunked responses. Honor `Retry-After`
+  on server errors and rate limits in HTTP 200 responses.
+- Match account IDs case-insensitively while preserving the returned spelling.
+  Interpret signature lookup errors according to each endpoint and keep
+  insufficient weight available as a valid partial result.
+- Check all reported execution rows before accepting a simulation or receipt.
+  Distinguish JSON-RPC lists from objects even when empty and validate block
+  hashes returned by filters.
+- Detect failed TVM simulations before decoding outputs. Preserve node errors
+  when revert data is incomplete. Check TRC-1155 batch lengths and accept empty
+  prefixed byte strings.
+- Decode omitted Owner defaults, retain zero-valued proposal map entries,
+  handle empty memos and canonical decimal expiration timestamps, and verify
+  the TRC-10 issuer, sale interval and int32 exchange ratios.
+- Verify lookup identifiers, block heights and explicit broadcast acceptance.
+  Reject duplicate approved addresses and incomplete indexed pages.
+- Preserve large JSON integers and complete custom RPC paths. Encode empty RPC
+  filters and calls as objects. Reject blank HTTP 200 bodies and avoid premature
+  retries or retries caused by unrelated range errors.
+- Fixed a false transport error when Guzzle 8 reports the end of a chunked
+  response on a final empty read. Stalled streams and oversized responses
+  still fail ([#206](https://github.com/iexexchanger/tron-api-php/issues/206)).
+
 ## [6.0.3] - 2026-08-08
 
 ### Changed
@@ -88,7 +142,8 @@ All notable changes to TronAPI are documented in this file.
   Tronscan/universal trait, bundled ABI JSON, Travis CI, and Jekyll artifacts.
 - All 5.x compatibility aliases.
 
-[6.0.3]: https://github.com/iexbase/tron-api/compare/v6.0.2...v6.0.3
-[6.0.2]: https://github.com/iexbase/tron-api/compare/v6.0.1...v6.0.2
-[6.0.1]: https://github.com/iexbase/tron-api/compare/v6.0.0...v6.0.1
-[6.0.0]: https://github.com/iexbase/tron-api/compare/v5.0.0...v6.0.0
+[Unreleased]: https://github.com/iexexchanger/tron-api-php/compare/v6.0.3...6.x
+[6.0.3]: https://github.com/iexexchanger/tron-api-php/compare/v6.0.2...v6.0.3
+[6.0.2]: https://github.com/iexexchanger/tron-api-php/compare/v6.0.1...v6.0.2
+[6.0.1]: https://github.com/iexexchanger/tron-api-php/compare/v6.0.0...v6.0.1
+[6.0.0]: https://github.com/iexexchanger/tron-api-php/compare/v5.0.0...v6.0.0

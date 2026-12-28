@@ -3,9 +3,9 @@
 [![Latest Stable Version](https://poser.pugx.org/iexbase/tron-api/version)](https://packagist.org/packages/iexbase/tron-api)
 [![CI](https://github.com/iexexchanger/tron-api-php/actions/workflows/ci.yml/badge.svg)](https://github.com/iexexchanger/tron-api-php/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-brightgreen.svg)](LICENSE)
-[![PHP](https://img.shields.io/badge/PHP-8.4-777BB4.svg)](https://www.php.net/releases/8.4/)
+[![PHP](https://img.shields.io/badge/PHP-8.4%20%7C%208.5-777BB4.svg)](https://www.php.net/releases/8.4/)
 
-TronAPI 6.0 is a strictly typed PHP 8.4 SDK for TRON FullNode, SolidityNode,
+TronAPI 6.0 is a strictly typed PHP 8.4+ SDK for TRON FullNode, SolidityNode,
 JSON-RPC, smart contracts, tokens, staking, governance, indexed data, local
 signing, and hierarchical wallets.
 
@@ -14,13 +14,13 @@ with 5.x. The new API deliberately removes global address/private-key state,
 floating-point asset values, duplicated route logic, and any native-service
 dependency on TronGrid.
 
-The default dependency resolution uses Guzzle 8. Applications whose ecosystem
-still requires the current Guzzle 7 line can use it without replacing the
-TronAPI transport API.
+The default transport supports Guzzle 7.19.1+ within 7.x and 8.8.1+ within 8.x.
+When updating an existing installation, allow Composer to update Guzzle and
+its dependencies as well.
 
 ## Requirements
 
-- PHP 8.4 on a 64-bit platform.
+- 64-bit PHP 8.4 or 8.5.
 - Extensions: `bcmath`, `ctype`, `curl`, `filter`, `gmp`, `hash`, `json`, and
   `mbstring`.
 - Composer 2.
@@ -137,6 +137,24 @@ $signed = $tron->transactions()->appendSignature($transaction, $signer);
 $result = $tron->transactions()->broadcast($signed);
 ```
 
+A broadcast acknowledgement only confirms acceptance by the node. To check
+execution later, read both records at the same confirmation level. The default
+is confirmed state. No lookup is performed by `executionStatus()`.
+
+```php
+use IEXBase\TronAPI\Enum\ExecutionStatus;
+
+$id = $result->transactionId;
+$transaction = $tron->transactions()->find($id);
+$receipt = $tron->transactions()->receipt($id);
+$status = $receipt?->executionStatus($transaction) ?? ExecutionStatus::Unknown;
+```
+
+For native transfers the node may omit both success codes. The matching
+transaction identifies the operation. Contract calls and deployments require
+explicit TVM success. An unavailable receipt or inconclusive result should be
+checked again later. See [TRON transaction results](https://developers.tron.network/reference/gettransactioninfobyid).
+
 Imported transactions have no trusted local intent and therefore require an
 explicit `TransactionIntent` before signing. Permission-aware multisignature
 workflows use the same verifier and append signatures immutably.
@@ -202,9 +220,15 @@ Typed contract services provide:
 - Energy estimation and state-changing trigger transactions;
 - deployment with constructor arguments, fee limit, call value, token value,
   origin Energy limit, and resource percentage;
-- ABI replacement/removal and contract resource settings;
+- ABI removal and contract resource settings;
 - TRC-20, TRC-721, and TRC-1155 wrappers;
 - receipt event decoding and provider-neutral indexed event queries.
+
+`DeploymentRequest` defaults to a creator Energy limit of `10_000_000`.
+Set a positive limit explicitly to choose another cap. The caller pays according
+to the configured percentage and fee limit. Simulation rejects failed execution
+before decoding outputs. A decoded Solidity error is available through
+`ContractExecutionException` when the returned bytes contain a revert payload.
 
 Runnable examples are documented in [examples/README.md](examples/README.md),
 including local key generation, balances, contract reads/writes, deployment,
@@ -238,10 +262,10 @@ The complete coverage map is documented in [API coverage](docs/api-coverage.md).
 
 ## Examples
 
-Every example is executable and defaults to Shasta for read operations. Any
-broadcast requires `TRON_BROADCAST=1`; transaction examples read private keys
-only from the environment and never send them to a node. Examples 01 and 18
-print newly generated local private/public values for direct inspection.
+Public-network examples default to Shasta. A broadcast requires
+`TRON_BROADCAST=1`. Transaction examples read private keys from the environment
+and sign locally. Examples 01, 18 and 19 omit private wallet exports. Generated
+demo accounts are ephemeral. Never fund an address produced by these examples.
 
 ```bash
 TRON_NETWORK=shasta \
@@ -269,7 +293,7 @@ The numbered examples cover:
 15. witnesses and governance;
 16. native exchanges and market orders;
 17. low-level/current-future endpoint access and active shielded TRC-20 routes;
-18. BIP-39/BIP-32/xprv/xpub wallets and local key output;
+18. BIP-39/BIP-32 wallet derivation and watch-only addresses;
 19. Message Signature V2.
 
 ## Documentation
@@ -293,9 +317,10 @@ composer audit
 composer check
 ```
 
-`composer check` runs syntax validation, PHPStan at maximum level, and the full
-PHPUnit suite. Network-independent tests use deterministic transports and
-official protocol vectors; they never broadcast funds.
+`composer check` runs syntax validation, Pint in PSR-12 check mode, PHPStan
+at maximum level and PHPUnit. Tests use synthetic data, a loopback HTTP server
+and local examples in isolated processes. They require `proc_open` and local
+TCP sockets. No account, RPC endpoint or API credential is needed.
 
 ## License
 

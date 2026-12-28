@@ -71,10 +71,11 @@ is applied only when the caller has authoritative token metadata.
 
 ### API responses
 
-JSON is decoded with exceptions. Every typed field passes through `DataDecoder`;
-numeric strings are not silently converted to floats, and malformed success
-envelopes cannot masquerade as empty results. Raw response data remains
-available on models where java-tron may add protocol fields between releases.
+The API client decodes JSON with exceptions and preserves out-of-range integers
+as decimal strings. `DataDecoder` validates response shapes. `JsonRpcResult`
+checks envelopes and method-specific tuples or lists. Models retain the
+original response for provider extensions. A successful indexed page must
+contain a record list, including an explicit empty list at the end of a search.
 
 ## Node roles
 
@@ -108,13 +109,31 @@ that the signature recovers the selected permission address, and returns a new
 transaction instance. Imported transactions must be paired with an explicit
 intent before signing.
 
+## Execution results
+
+`TransactionReceipt::executionStatus()` accepts a matching transaction to
+identify native operations whose successful default status can be absent.
+A different transaction ID raises `TransactionException`. A failure in any
+`ret` row takes precedence over a success flag. Extra rows for a single
+operation cannot establish success. Smart contract calls and deployments
+need a successful TVM receipt. Missing evidence produces `ExecutionStatus::Unknown`.
+Read the transaction and receipt at the same confirmation level. The SDK does
+not make additional HTTP calls while interpreting these objects.
+
+Signature lookups use separate result codes. A partial weight from
+`getsignweight` remains available through `SignatureWeight`. A calculation
+error from either endpoint raises `NodeException`. If an explicit weight
+status contradicts the returned weight and threshold, the SDK raises
+`ResponseDecodingException`.
+
 ## Contracts
 
 `Abi` is the parsed schema. `AbiType` recursively represents elementary,
-array, and tuple forms. `AbiCodec` is the single encoder/decoder for calls,
-returns, constructor arguments, errors, and event data. Contract and token
-wrappers compose this codec rather than implementing their own padding or
-selector rules.
+array and tuple forms. `AbiCodec` coordinates calls, returns, constructor
+arguments, errors and event data. `AbiNumberCodec` owns exact numeric words.
+`AbiHashIndex` builds a table per entry kind on first use. Only entries in
+the supplied ABI can populate that table. Anonymous events have no indexed
+signature topic. Lookup ambiguity remains an error.
 
 The local ABI retains tuple component schemas for selector construction and
 encoding. TRON's on-chain `SmartContract.ABI.Entry.Param` protobuf stores only
