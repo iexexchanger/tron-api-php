@@ -15,8 +15,8 @@ declare(strict_types=1);
 namespace IEXBase\TronAPI\Transaction;
 
 use IEXBase\TronAPI\Contract\Abi;
-use IEXBase\TronAPI\Exception\ValidationException;
 use IEXBase\TronAPI\Encoding\Hex;
+use IEXBase\TronAPI\Exception\ValidationException;
 use IEXBase\TronAPI\Value\Address;
 use IEXBase\TronAPI\Value\Amount;
 use IEXBase\TronAPI\Value\ByteString;
@@ -86,7 +86,7 @@ final readonly class TransactionIntent
         }
 
         $this->contractFields = $contractFields;
-        $this->memoHex = $memoHex === null ? null : Hex::canonicalize($memoHex);
+        $this->memoHex = $memoHex === null || $memoHex === '' ? null : Hex::canonicalize($memoHex);
         $this->omittableFields = $omittable;
     }
 

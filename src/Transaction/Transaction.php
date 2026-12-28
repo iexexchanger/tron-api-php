@@ -15,8 +15,10 @@ declare(strict_types=1);
 namespace IEXBase\TronAPI\Transaction;
 
 use DateTimeImmutable;
-use IEXBase\TronAPI\Exception\TransactionException;
+use IEXBase\TronAPI\Api\DataDecoder;
 use IEXBase\TronAPI\Encoding\Hex;
+use IEXBase\TronAPI\Exception\ResponseDecodingException;
+use IEXBase\TronAPI\Exception\TransactionException;
 use IEXBase\TronAPI\Value\Address;
 use IEXBase\TronAPI\Value\Signature;
 use JsonSerializable;
@@ -196,6 +198,18 @@ final readonly class Transaction implements JsonSerializable
     }
 
     /**
+     * Returns per-contract execution metadata populated after block inclusion.
+     *
+     * @return list<array<string, mixed>> Empty for a newly constructed transaction.
+     */
+    public function executionResults(): array
+    {
+        return array_key_exists('ret', $this->data)
+            ? DataDecoder::objectList($this->data['ret'], 'ret')
+            : [];
+    }
+
+    /**
      * Returns the collected immutable signatures.
      *
      * @return list<Signature>
@@ -218,9 +232,10 @@ final readonly class Transaction implements JsonSerializable
      */
     public function isExpired(?DateTimeImmutable $now = null): bool
     {
-        $expiration = $this->rawData()['expiration'] ?? null;
-        if (!is_int($expiration)) {
-            throw new TransactionException('The transaction does not contain a valid expiration timestamp.');
+        try {
+            $expiration = DataDecoder::integer($this->rawData()['expiration'] ?? null, 'expiration');
+        } catch (ResponseDecodingException $exception) {
+            throw new TransactionException('The transaction does not contain a valid expiration timestamp.', 0, $exception);
         }
 
         $currentMilliseconds = (int) ($now ?? new DateTimeImmutable())->format('Uv');

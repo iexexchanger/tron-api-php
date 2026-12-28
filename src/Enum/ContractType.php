@@ -68,12 +68,21 @@ enum ContractType: int
      */
     public static function fromProtocolName(string $name): self
     {
+        return self::tryFromProtocolName($name)
+            ?? throw new ValidationException(sprintf('Unknown protocol contract type `%s`.', $name));
+    }
+
+    /**
+     * Allows readers to retain unfamiliar contract types in a raw node snapshot.
+     */
+    public static function tryFromProtocolName(string $name): ?self
+    {
         foreach (self::cases() as $case) {
             if ($case->name === $name) {
                 return $case;
             }
         }
 
-        throw new ValidationException(sprintf('Unknown protocol contract type `%s`.', $name));
+        return null;
     }
 }

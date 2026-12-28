@@ -20,6 +20,7 @@ use IEXBase\TronAPI\Api\Endpoint;
 use IEXBase\TronAPI\Crypto\SignerInterface;
 use IEXBase\TronAPI\Encoding\Hex;
 use IEXBase\TronAPI\Enum\ConfirmationLevel;
+use IEXBase\TronAPI\Exception\ResponseDecodingException;
 use IEXBase\TronAPI\Exception\TransactionException;
 use IEXBase\TronAPI\Model\BroadcastResult;
 use IEXBase\TronAPI\Model\TransactionReceipt;
@@ -103,10 +104,16 @@ final readonly class TransactionService
         );
         $data = $this->client->request($endpoint->request(['num' => $blockNumber]))->data();
 
-        return array_map(
-            static fn (array $receipt): TransactionReceipt => TransactionReceipt::fromNodeData($receipt),
-            DataDecoder::objectList($data, 'transaction info list'),
-        );
+        $receipts = [];
+        foreach (DataDecoder::objectList($data, 'transaction info list') as $entry) {
+            $receipt = TransactionReceipt::fromNodeData($entry);
+            if ($receipt->blockNumber !== $blockNumber) {
+                throw new ResponseDecodingException('The node returned a receipt for another block.');
+            }
+            $receipts[] = $receipt;
+        }
+
+        return $receipts;
     }
 
     /**
@@ -159,6 +166,8 @@ final readonly class TransactionService
 
     /**
      * Returns one transaction from the FullNode mempool, or null when absent.
+     *
+     * @phpstan-impure
      */
     public function pending(string $transactionId): ?Transaction
     {
@@ -299,6 +308,20 @@ final readonly class TransactionService
 
         $data = $this->client->request($endpoint->request($fields))->data();
 
-        return $data === [] ? null : DataDecoder::object($data, $label);
+        if ($data === []) {
+            return null;
+        }
+
+        $object = DataDecoder::object($data, $label);
+        $idKey = match ($endpoint) {
+            Endpoint::GetTransactionReceipt, Endpoint::GetConfirmedTransactionReceipt => 'id',
+            default => 'txID',
+        };
+        $actualId = DataDecoder::string($object[$idKey] ?? null, $idKey);
+        if (Hex::canonicalize($actualId, 32) !== $fields['value']) {
+            throw new ResponseDecodingException(sprintf('The returned %s belongs to another transaction.', $label));
+        }
+
+        return $object;
     }
 }

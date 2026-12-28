@@ -16,6 +16,7 @@ namespace IEXBase\TronAPI\Model;
 
 use IEXBase\TronAPI\Api\DataDecoder;
 use IEXBase\TronAPI\Encoding\Hex;
+use IEXBase\TronAPI\Exception\ResponseDecodingException;
 use JsonSerializable;
 
 /**
@@ -46,6 +47,10 @@ final readonly class BroadcastResult implements JsonSerializable
      */
     public static function fromAcceptedNodeData(array $data): self
     {
+        if (($data['result'] ?? null) !== true) {
+            throw new ResponseDecodingException('The node did not explicitly acknowledge the broadcast.');
+        }
+
         return new self(
             Hex::canonicalize(DataDecoder::string($data['txid'] ?? null, 'txid'), 32),
             $data,

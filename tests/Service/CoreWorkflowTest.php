@@ -21,6 +21,7 @@ use IEXBase\TronAPI\Crypto\LocalPrivateKeySigner;
 use IEXBase\TronAPI\Enum\ConfirmationLevel;
 use IEXBase\TronAPI\Enum\Network;
 use IEXBase\TronAPI\Exception\HttpException;
+use IEXBase\TronAPI\Exception\ResponseDecodingException;
 use IEXBase\TronAPI\Exception\TransactionException;
 use IEXBase\TronAPI\Indexer\TronGridProvider;
 use IEXBase\TronAPI\Model\Account;
@@ -222,6 +223,18 @@ final class CoreWorkflowTest extends TestCase
         self::assertSame($transaction->id(), $result->transactionId);
         self::assertSame('/wallet/broadcasttransaction', parse_url($transport->request()->uri, PHP_URL_PATH));
         self::assertNotEmpty($transport->request()->parameters['signature']);
+    }
+
+    /**
+     * A transaction ID alone does not establish explicit node acceptance.
+     */
+    public function testBroadcastRequiresExplicitAcceptance(): void
+    {
+        $transaction = $this->signedTransfer();
+        $transport = new QueueTransport(HttpResponseFactory::json(['txid' => $transaction->id()]));
+        $this->expectException(ResponseDecodingException::class);
+
+        (new TransactionService($this->client($transport)))->broadcast($transaction);
     }
 
     /**

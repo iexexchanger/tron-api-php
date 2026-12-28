@@ -40,9 +40,12 @@ if ($addressValue !== null) {
 }
 
 if ($transactionId !== null) {
+    $transaction = $tron->transactions()->find($transactionId);
+    $receipt = $tron->transactions()->receipt($transactionId);
     $result['transaction_details'] = [
-        'transaction' => $tron->transactions()->find($transactionId),
-        'receipt' => $tron->transactions()->receipt($transactionId),
+        'transaction' => $transaction,
+        'receipt' => $receipt,
+        'execution_status' => $receipt?->executionStatus($transaction)->value,
         'internal_transactions' => $provider?->transactionInternalTransactions(
             $transactionId,
             new PageRequest($limit),
