@@ -6,6 +6,9 @@ All notable changes to TronAPI are documented in this file.
 
 ### Changed
 
+- Distribution archives now contain only the SDK sources, Composer manifest,
+  license, README, changelog and security policy. The full documentation,
+  examples and test suite remain available in the Git repository.
 - Restored private key exports for generated demo accounts in examples 01,
   18 and 19. Example 18 also shows the mnemonic, entropy, first xprv and
   account xpub. Supplying a mnemonic or nonempty passphrase suppresses wallet

@@ -1,0 +1,15 @@
+# Git and Composer archives contain only the SDK and its public metadata.
+/* export-ignore
+/src -export-ignore
+/CHANGELOG.md -export-ignore
+/LICENSE -export-ignore
+/README.md -export-ignore
+/SECURITY.md -export-ignore
+/composer.json -export-ignore
+
+# Composer also sees untracked files inside the source tree.
+.* export-ignore
+AGENTS.md export-ignore
+agents.md export-ignore
+auth.json export-ignore
+composer.lock export-ignore

@@ -31,6 +31,11 @@ Install the package without bypassing platform checks:
 composer require iexbase/tron-api:^6.0
 ```
 
+For production, run `composer install --no-dev --optimize-autoloader` in
+your application using its own lock file. The SDK archive includes the
+library and public package metadata. Clone the repository for examples,
+tests and development tools.
+
 ## Quick start
 
 ```php
@@ -83,7 +88,7 @@ $tron = Tron::create(
 self-hosted java-tron node (for example `http://full-node.internal:8545`) or the
 provider's exact path when it exposes JSON-RPC through a gateway.
 
-See [Node providers](docs/node-providers.md) for role routing and custom adapter
+See [Node providers][providers] for role routing and custom adapter
 contracts.
 
 ## Exact values and addresses
@@ -202,7 +207,7 @@ $isValid = MessageSigner::verify(
 
 Recovery phrases, passphrases, private keys, xprv chain codes, and provider API
 keys are redacted from debugger output. Private signers and wallet objects reject
-serialization. See [Security model](docs/security-model.md).
+serialization. See [Security model][security-model].
 
 ## Smart contracts and tokens
 
@@ -230,7 +235,7 @@ to the configured percentage and fee limit. Simulation rejects failed execution
 before decoding outputs. A decoded Solidity error is available through
 `ContractExecutionException` when the returned bytes contain a revert payload.
 
-Runnable examples are documented in [examples/README.md](examples/README.md),
+Runnable examples are documented in the [example catalog][examples],
 including local key generation, balances, contract reads/writes, deployment,
 token standards, ABI events, and revert decoding.
 
@@ -258,7 +263,7 @@ token standards, ABI events, and revert decoding.
 | `$tron->tokenIndex()` | Optional provider-neutral indexed token discovery |
 | `$tron->api()` | Strict role-aware access to any new native endpoint |
 
-The complete coverage map is documented in [API coverage](docs/api-coverage.md).
+The complete coverage map is documented in [API coverage][api-coverage].
 
 ## Examples
 
@@ -266,7 +271,7 @@ Public-network examples default to Shasta. A broadcast requires
 `TRON_BROADCAST=1`. Transaction examples read private keys from the environment
 and sign locally.
 
-Run [the local key examples](examples/README.md#local-key-examples) without
+Run [the local key examples][key-examples] without
 wallet settings to see private keys, a recovery phrase, entropy, xprv and xpub.
 They print the keys for disposable accounts. Never fund these addresses.
 Examples 18 and 19 omit exports when using a supplied wallet or signing key.
@@ -302,11 +307,11 @@ The numbered examples cover:
 
 ## Documentation
 
-- [Architecture](docs/architecture.md)
-- [API coverage](docs/api-coverage.md)
-- [Node providers](docs/node-providers.md)
-- [Security model](docs/security-model.md)
-- [Migration from 5.x](docs/migration-6.0.md)
+- [Architecture](https://github.com/iexexchanger/tron-api-php/blob/6.x/docs/architecture.md)
+- [API coverage][api-coverage]
+- [Node providers][providers]
+- [Security model][security-model]
+- [Migration from 5.x](https://github.com/iexexchanger/tron-api-php/blob/6.x/docs/migration-6.0.md)
 
 The protocol reference used by this project is the official
 [TRON developer documentation](https://developers.tron.network/), current
@@ -316,6 +321,9 @@ and [TronWeb](https://github.com/tronprotocol/tronweb) interoperability behavior
 ## Development and verification
 
 ```bash
+git clone --branch 6.x https://github.com/iexexchanger/tron-api-php.git
+cd tron-api-php
+composer install
 composer validate --strict
 composer audit
 composer check
@@ -331,3 +339,9 @@ TCP sockets. No account, RPC endpoint or API credential is needed.
 TronAPI is released under the [MIT License](LICENSE).
 
 Copyright (c) 2018-2026 iEXBase.
+
+[api-coverage]: https://github.com/iexexchanger/tron-api-php/blob/6.x/docs/api-coverage.md
+[providers]: https://github.com/iexexchanger/tron-api-php/blob/6.x/docs/node-providers.md
+[security-model]: https://github.com/iexexchanger/tron-api-php/blob/6.x/docs/security-model.md
+[examples]: https://github.com/iexexchanger/tron-api-php/blob/6.x/examples/README.md
+[key-examples]: https://github.com/iexexchanger/tron-api-php/blob/6.x/examples/README.md#local-key-examples

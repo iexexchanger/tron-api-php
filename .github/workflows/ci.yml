@@ -55,3 +55,16 @@ jobs:
 
       - name: Run quality checks
         run: composer check
+
+      - name: Verify Git and Composer distribution archives
+        shell: bash
+        run: |
+          export LC_ALL=C
+          git ls-files -- 'src/*.php' composer.json LICENSE README.md CHANGELOG.md SECURITY.md \
+            | sort > "$RUNNER_TEMP/expected-files"
+          git archive --format=tar HEAD > "$RUNNER_TEMP/git.tar"
+          composer archive --format=tar --dir="$RUNNER_TEMP" --file=package
+          for archive in git package; do
+            tar -tf "$RUNNER_TEMP/$archive.tar" | sed '/\/$/d' | sort > "$RUNNER_TEMP/$archive-files"
+            diff -u "$RUNNER_TEMP/expected-files" "$RUNNER_TEMP/$archive-files"
+          done

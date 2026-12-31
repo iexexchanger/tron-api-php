@@ -31,8 +31,9 @@ reproducibility.
 
 ## Scope notes
 
-The SDK's intended boundaries are documented in
-[docs/security-model.md](docs/security-model.md). Compromised application hosts,
+The SDK's intended boundaries are documented in the
+[security model](https://github.com/iexexchanger/tron-api-php/blob/6.x/docs/security-model.md).
+Compromised application hosts,
 malicious dependencies outside the resolved package graph, exposed environment
 variables, insecure backups, incorrect business authorization, and provider
 availability are operational risks outside the SDK's direct control.
